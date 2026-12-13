@@ -24,10 +24,16 @@ The errors are also in a CSV file, with the `rootUuid` of each submission.
   and choices. A submission is refused if the project does not have its version, or if
   it does not say which one it is. `--optional-version` accepts the latter, with the
   current version: the files of the questions that this version does not have are lost.
-- **Edited submissions.** Their history cannot be sent. They arrive as new ones, with
-  their original uuid. If the form changed between the collection and the last
-  edit, the server only remembers the version they were collected with. It deletes the
-  files of the questions that are neither in that version nor in the current one.
+- **Submissions edited since they were sent.** `pull` then `push` again to the same
+  project: the new data replaces the previous one there, as an edit. If somebody edited
+  the submission in that project too, nothing is sent, theirs is kept and the report says
+  so. Your account needs the right to edit its submissions. The submissions of an
+  encrypted project cannot be edited.
+- **Submissions edited before they are sent.** Their history cannot be sent. They arrive
+  as new ones, with their original uuid. If the form changed between the collection and
+  the last edit, the server only remembers the version they were collected with. It
+  deletes the files of the questions that are neither in that version nor in the current
+  one.
   Versions and submissions are sent in the order that saves as many files as possible,
   and the report lists what may be wrong.
 - **Drafts.** Those of an Enketo file are left out: finalize them first, or use
@@ -58,6 +64,8 @@ The errors are also in a CSV file, with the `rootUuid` of each submission.
   - Their history, their dates and their authors are lost.
   - Your account needs the right to edit the submissions of the other project. Encrypted
     projects cannot receive any of this.
+- **Files of the form and layers of the map** are copied to a new project, but not to one
+  that already exists.
 - **Dates** are kept. The submissions belong to the account that sends them.
 
 ---

@@ -46,7 +46,7 @@ class PullReport:
     # `{error: submissions}`, for the ones that the server refused to give
     refused: dict[str, list[str]] = field(default_factory=dict)
     # Files that the form uses, which could not be downloaded
-    missing_form_media: list[str] = field(default_factory=list)
+    missing_project_files: list[str] = field(default_factory=list)
     # Submissions whose transcripts, translations or analysis could not be downloaded
     missing_supplements: list[str] = field(default_factory=list)
     # Error that stopped everything
@@ -90,9 +90,9 @@ class PullReport:
         for error, names in self.refused.items():
             lines += ['', f'{len(names)} submissions not downloaded. {error}:']
             lines += [f'- {name}' for name in sorted(names)]
-        if self.missing_form_media:
+        if self.missing_project_files:
             lines += ['', 'Files of the form that could not be downloaded:']
-            lines += [f'- {name}' for name in self.missing_form_media]
+            lines += [f'- {name}' for name in self.missing_project_files]
         if self.missing_supplements:
             lines += [
                 '',
@@ -306,7 +306,7 @@ def _pull_data(
             store.add_failure(store.key, entry)
         counter.add(has_failed)
 
-    report.missing_form_media = _pull_form_media(client, store, threads)
+    report.missing_project_files = _pull_project_files(client, store, threads)
     batches = map_in_threads(
         lambda batch: _get_submissions(client, store, batch, report, counter),
         batched(summaries, PULL_BATCH_SIZE),
@@ -368,7 +368,7 @@ def _pull_form_file(
     with store.staging_dir() as staging_dir:
         staging_path = staging_dir / path.name
         try:
-            client.download_form_media(store.asset_uid, file['uid'], staging_path)
+            client.download_project_file(store.asset_uid, file['uid'], staging_path)
         except ApiError as e:
             if e.status_code not in FILE_ERROR_STATUS_CODES:
                 raise
@@ -379,15 +379,17 @@ def _pull_form_file(
     return None
 
 
-def _pull_form_media(client: KpiClient, store: ProjectStore, threads: int) -> list[str]:
+def _pull_project_files(
+    client: KpiClient, store: ProjectStore, threads: int
+) -> list[str]:
     """
-    Save the files that the form uses, and return what went wrong. They are needed
-    to create the same project elsewhere.
+    Save the files that the form and the map use, and return what went wrong. They
+    are needed to create the same project elsewhere.
     """
 
     missing_files = [
         (path, file)
-        for path, file in store.get_form_media().items()
+        for path, file in store.get_project_files().items()
         # The server downloads the ones that come from a URL by itself
         if not (path.exists() or file['metadata'].get('redirect_url'))
     ]

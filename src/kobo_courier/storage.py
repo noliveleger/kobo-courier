@@ -17,6 +17,7 @@ from kobo_courier.constants import (
     DATABASE_FILENAME,
     DATABASE_SCHEMA,
     JSON_COLUMNS,
+    PROJECT_FILE_DIRS,
     SUBMISSION_FILENAME,
     UPLOAD_FILENAME,
 )
@@ -100,7 +101,8 @@ class ProjectStore:
         ├── project/
         │   ├── project.json
         │   ├── versions/<uid>.json        each definition of the form
-        │   └── form_media/                files that the form uses
+        │   ├── form_media/                files that the form uses
+        │   └── map_layers/                layers added to the map
         └── .courier/                      hidden, for the application only
             ├── courier.sqlite3            state of each submission
             ├── staging/                   what is not complete yet
@@ -156,6 +158,15 @@ class ProjectStore:
         """
 
         self._insert('deliveries', destination, entry.id, uuid)
+
+    def add_edit(
+        self, destination: str, entry: SubmissionEntry, replaced_uuid: str
+    ) -> None:
+        """
+        Remember that an edit is about to be sent, in place of `replaced_uuid`.
+        """
+
+        self._insert('edits', destination, entry.id, entry.uuid, replaced_uuid)
 
     def add_failure(self, destination: str, entry: SubmissionEntry) -> None:
         """
@@ -239,6 +250,20 @@ class ProjectStore:
             )
             return {submission_id: uuid for submission_id, uuid in rows}
 
+    def get_edits(self, destination: str) -> dict[int, tuple[str, str]]:
+        """
+        Return `{submission id: (uuid, replaced uuid)}` of the last edits that were
+        sent, even if the server never answered.
+        """
+
+        with self._connect() as connection:
+            rows = connection.execute(
+                'SELECT submission_id, uuid, replaced_uuid FROM edits '
+                'WHERE destination = ?',
+                (destination,),
+            )
+            return {id_: (uuid, replaced_uuid) for id_, uuid, replaced_uuid in rows}
+
     def get_entries(self) -> list[SubmissionEntry]:
         """
         Return the state of every submission, sorted by id.
@@ -275,19 +300,19 @@ class ProjectStore:
         # Should not happen, but must not overwrite another submission
         return f'{folder}-{summary.id}' if is_taken else folder
 
-    def get_form_media(self) -> dict[Path, dict]:
+    def get_project_files(self) -> dict[Path, dict]:
         """
-        Return what the server says of each file that the form uses, by local
-        path.
+        Return what the server says of each file that the form uses and of each
+        layer of the map, by local path.
         """
 
         return {
             self._project_dir
-            / 'form_media'
+            / PROJECT_FILE_DIRS[file['file_type']]
             / sanitize_filename(f'{file["uid"]}-{file["metadata"]["filename"]}'): file
             for file in self.get_project().get('files') or []
             # The others are made by the server
-            if file['file_type'] == 'form_media'
+            if file['file_type'] in PROJECT_FILE_DIRS
         }
 
     def get_project(self) -> dict:

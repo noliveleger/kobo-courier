@@ -195,7 +195,7 @@ def test_old_folder_is_reorganized(server, store, tmp_path):
             assert new_store.get_entries() == entries
             assert new_store.get_project() == project
             assert new_store.get_versions() == versions
-            assert [path.read_bytes() for path in new_store.get_form_media()] == [
+            assert [path.read_bytes() for path in new_store.get_project_files()] == [
                 b'list'
             ]
     assert sorted(path.name for path in directory.iterdir()) == [
@@ -290,7 +290,7 @@ def test_pull_updates_form_without_new_submissions(server, store):
     assert '1 new versions of the form downloaded' in str(report)
     assert store.get_project()['name'] == 'New'
     assert [version['uid'] for version in store.get_versions()] == ['v2', 'v1']
-    assert [path.read_bytes() for path in store.get_form_media()] == [b'new']
+    assert [path.read_bytes() for path in store.get_project_files()] == [b'new']
 
     report = _pull(server, store)
     assert 'versions' not in str(report)

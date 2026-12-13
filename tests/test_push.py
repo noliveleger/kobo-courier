@@ -85,9 +85,15 @@ def test_copy_keeps_versions(server, store, key_store, destination_server):
             'uid': 'f1',
             'file_type': 'form_media',
             'metadata': {'filename': 'logo.png'},
-        }
+        },
+        {
+            'uid': 'f2',
+            'file_type': 'map_layer',
+            'description': 'Villages',
+            'metadata': {'filename': 'villages.geojson'},
+        },
     ]
-    server.form_media['f1'] = b'logo'
+    server.form_media |= {'f1': b'logo', 'f2': b'villages'}
     server.add_submission(1, 'uuid-1', _xml('uuid-1', 'v1'))
     server.add_submission(2, 'uuid-2', _xml('uuid-2', 'v3'))
     _pull(server, store, key_store)
@@ -96,6 +102,8 @@ def test_copy_keeps_versions(server, store, key_store, destination_server):
     assert (report.copied_versions, report.sent, report.is_complete) == (3, 2, True)
     assert report.warnings == {}
     assert destination_server.form_media == {'logo.png': b'logo'}
+    assert destination_server.map_layers == {'villages.geojson': b'villages'}
+    assert sorted(destination_server.file_descriptions) == ['Villages', 'default']
     assert [
         [row['name'] for row in content['survey'] if row['type'] == 'image']
         for content in destination_server.versions.values()
@@ -164,6 +172,151 @@ def test_edited_submission_becomes_new(
     assert [(node.tag, node.text) for node in meta_node] == [
         ('instanceID', f'uuid:{expected_uuid}')
     ]
+
+
+def test_edit_replaces_previous_data(server, store, key_store, destination_server):
+    _add_submissions(server, 2)
+    _pull(server, store, key_store)
+    _send_to_copy(store, key_store, destination_server)
+    destination_server.statuses['uuid:uuid-1'] = 'validation_status_approved'
+
+    # Twice, to check that the second one replaces the first one
+    for uuid, name in (('edit-1', 'Ada'), ('edit-2', 'Eve')):
+        _edit_submission(server, uuid, name)
+        _pull(server, store, key_store)
+        report = _send(store, key_store, destination_server)
+        assert (report.updated, report.sent, report.unchanged) == (1, 0, 1)
+        assert report.is_complete
+        assert '1 edited submissions updated' in str(report)
+        assert destination_server.submissions.keys() == {f'uuid:{uuid}', 'uuid:uuid-2'}
+        assert _get_sent(destination_server, uuid).findtext('name') == name
+        assert get_pending_entries(store, _get_key()) == []
+    meta = _get_sent(destination_server, 'edit-2').find('meta')
+    assert {node.tag: node.text for node in meta} == {
+        'instanceID': 'uuid:edit-2',
+        'rootUuid': 'uuid:uuid-1',
+        'deprecatedID': 'uuid:edit-1',
+    }
+
+
+def test_edit_of_submission_edited_before_first_transfer(
+    server, store, key_store, destination_server
+):
+    _add_submissions(server, 1)
+    _edit_submission(server, 'edit-1', 'Ada')
+    _pull(server, store, key_store)
+    _send_to_copy(store, key_store, destination_server)
+    assert list(destination_server.submissions) == ['uuid:uuid-1']
+
+    _edit_submission(server, 'edit-2', 'Eve')
+    _pull(server, store, key_store)
+    report = _send(store, key_store, destination_server)
+    assert (report.updated, report.is_complete) == (1, True)
+    assert list(destination_server.submissions) == ['uuid:edit-2']
+
+
+def test_edit_is_not_sent_over_another_one(
+    server, store, key_store, destination_server
+):
+    _add_submissions(server, 1)
+    _pull(server, store, key_store)
+    _send_to_copy(store, key_store, destination_server)
+    (submission,) = destination_server.submissions.values()
+    destination_server.submissions = {
+        'uuid:theirs': {**submission, 'root_uuid': 'uuid:uuid-1'}
+    }
+    _edit_submission(server, 'edit-1', 'Ada')
+    _pull(server, store, key_store)
+
+    posts_count = destination_server.posts_count
+    report = _send(store, key_store, destination_server)
+    assert 'edited here and in the project' in report.failed['uuid-1']
+    assert (report.updated, destination_server.posts_count) == (0, posts_count)
+
+    destination_server.submissions = {}
+    report = _send(store, key_store, destination_server)
+    assert 'does not have it anymore' in report.failed['uuid-1']
+    assert destination_server.posts_count == posts_count
+
+
+def test_edit_during_transfer_is_not_lost(server, store, key_store, destination_server):
+    """
+    Somebody edits the submission in the project right before ours arrives.
+    """
+
+    _add_submissions(server, 1)
+    _pull(server, store, key_store)
+    _send_to_copy(store, key_store, destination_server)
+    _edit_submission(server, 'edit-1', 'Ada')
+    _pull(server, store, key_store)
+
+    receive = destination_server._receive
+
+    def _receive(request):
+        if request.method == 'POST' and 'uuid:theirs' not in (
+            destination_server.submissions
+        ):
+            submission = destination_server.submissions.pop('uuid:uuid-1')
+            destination_server.submissions['uuid:theirs'] = {
+                **submission,
+                'root_uuid': 'uuid:uuid-1',
+                'old_uuids': ['uuid:uuid-1'],
+            }
+        return receive(request)
+
+    destination_server._receive = _receive
+    report = _send(store, key_store, destination_server)
+    assert 'edited here and in the project' in report.failed['uuid-1']
+    assert list(destination_server.submissions) == ['uuid:theirs']
+
+
+def test_edit_resumes_after_interruption(server, store, key_store, destination_server):
+    """
+    The project got the edit, but only some of its files.
+    """
+
+    server.versions = {'v1': _form('photo_a', 'photo_b')}
+    server.add_submission(1, 'uuid-1', _xml('uuid-1', 'v1'))
+    _pull(server, store, key_store)
+    _send_to_copy(store, key_store, destination_server)
+
+    contents = {f'{name}.jpg': os.urandom(MAX_CONTENT_LENGTH) for name in 'ab'}
+    xml = _xml('edit-1', 'v1', photo_a='a.jpg', photo_b='b.jpg')
+    metadata = {'meta/rootUuid': 'uuid:uuid-1'}
+    server.add_submission(1, 'edit-1', xml, contents, **metadata)
+    _pull(server, store, key_store)
+    _fail_after_first_request(destination_server, 402)
+    assert _send(store, key_store, destination_server).interruption
+    (submission,) = destination_server.submissions.values()
+    assert len(submission['files']) == 1
+
+    report = _send(store, key_store, destination_server)
+    assert (report.updated, report.is_complete) == (1, True)
+    assert submission['files'] == contents
+    assert get_pending_entries(store, _get_key()) == []
+
+
+def test_edit_that_cannot_be_sent(server, store, key_store, destination_server):
+    key = generate_key_pair()[1].decode()
+    _add_submissions(server, 1)
+    _pull(server, store, key_store)
+    destination_server.deploy(_form('photo_c', public_key=key))
+    _send(store, key_store, destination_server)
+    _edit_submission(server, 'edit-1', 'Ada')
+    _pull(server, store, key_store)
+    report = _send(store, key_store, destination_server)
+    assert 'encrypted project cannot be edited' in report.failed['uuid-1']
+
+    destination_server.deploy(_form('photo_c'))
+    destination_server.asset |= {
+        'owner__username': 'bob',
+        'effective_permissions': [
+            {'codename': 'view_submissions'},
+            {'codename': 'add_submissions'},
+        ],
+    }
+    report = _send(store, key_store, destination_server)
+    assert 'not allowed to edit' in report.failed['uuid-1']
 
 
 def test_encrypted_data_is_encrypted_again(
@@ -705,6 +858,21 @@ class _Connection:
 def _deploy_and_send(store, key_store, destination_server, form):
     destination_server.deploy(form)
     return _send(store, key_store, destination_server)
+
+
+def _edit_submission(server, uuid, name):
+    """
+    Edit the first submission.
+    """
+
+    metadata, _ = server.submissions[1]
+    meta = (
+        f'<instanceID>uuid:{uuid}</instanceID><rootUuid>uuid:uuid-1</rootUuid>'
+        f'<deprecatedID>uuid:{metadata["_uuid"]}</deprecatedID>'
+    )
+    xml = _xml(uuid, 'v3').replace('Zoé', name)
+    xml = xml.replace(f'<instanceID>uuid:{uuid}</instanceID>', meta)
+    server.add_submission(1, uuid, xml, **{'meta/rootUuid': 'uuid:uuid-1'})
 
 
 def _fail_after_first_request(destination_server, status_code):

@@ -15,6 +15,8 @@ LIST_ERROR_STATUS_CODES = SERVER_FAILURE_STATUS_CODES | {400}
 # The server refuses this submission, but may accept the next ones. Any other
 # error stops everything
 SUBMISSION_ERROR_STATUS_CODES = frozenset({400, 413})
+# The submission to replace was deleted, or edited by somebody else
+REPLACED_STATUS_CODES = frozenset({404, 410})
 CARRY_ON_MESSAGE = (
     'To carry on, send them again to the same project: what is already there is left '
     'out'
@@ -29,6 +31,19 @@ DRAFTS_MESSAGE = (
     'refuses to receive them again once they are finalized'
 )
 EDITED_MESSAGE = 'edited since it was sent, the project keeps the previous data'
+EDITED_ENCRYPTED_MESSAGE = (
+    f'{EDITED_MESSAGE}: the submissions of an encrypted project cannot be edited'
+)
+EDITED_REFUSED_MESSAGE = (
+    f'{EDITED_MESSAGE}: your account is not allowed to edit its submissions'
+)
+EDITED_TWICE_MESSAGE = (
+    'edited here and in the project since it was sent. The project keeps its own '
+    'data, choose which one is right'
+)
+EDITED_DELETED_MESSAGE = (
+    'edited since it was sent, but the project does not have it anymore'
+)
 FORCED_VERSION_MESSAGE = (
     'Sent with the current version of the form, because they do not say which one '
     'they were collected with. The files of the questions that this version does not '
@@ -43,9 +58,9 @@ LOST_SUBMISSIONS_MESSAGE = (
     'browser'
 )
 MISSING_FILES_MESSAGE = 'Sent without some of their files, which could not be obtained'
-MISSING_FORM_MEDIA_MESSAGE = (
-    'The form uses these files, which could not be downloaded. Add them to the '
-    'project, in its settings'
+MISSING_PROJECT_FILES_MESSAGE = (
+    'The form or the map use these files, which could not be downloaded. Add them '
+    'to the project, in its settings'
 )
 PAIRED_DATA_MESSAGE = (
     'The form uses the data of other projects, through these files. Connect these '

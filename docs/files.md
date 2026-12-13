@@ -15,7 +15,8 @@ storage/<server>/<project uid>/
 ├── project/
 │   ├── project.json
 │   ├── versions/<uid>.json        each deployed version of the form
-│   └── form_media/                files that the form uses
+│   ├── form_media/                files that the form uses
+│   └── map_layers/                layers added to the map
 └── .courier/                      hidden: what was downloaded and sent
 ```
 

@@ -106,11 +106,11 @@ class KpiClient(ApiClient):
 
         self._download(path, destination)
 
-    def download_form_media(
+    def download_project_file(
         self, asset_uid: str, file_uid: str, destination: Path
     ) -> None:
         """
-        Stream a file that the form uses, e.g. an image, to `destination`.
+        Stream a file of the project, e.g. an image of the form, to `destination`.
         """
 
         self._download(
@@ -384,13 +384,21 @@ class KpiClient(ApiClient):
             json={'payload': {'submission_ids': ids, 'validation_status.uid': status}},
         )
 
-    def upload_form_media(self, asset_uid: str, metadata: dict, path: Path) -> None:
+    def upload_project_file(self, asset_uid: str, file: dict, path: Path) -> None:
         """
-        Add a file that the form uses to a project. One that comes from a URL is
-        not uploaded, the server downloads it by itself.
+        Add a file that the form uses, or a layer of the map, to a project. `file` is
+        what the original server says of it. One that comes from a URL is not
+        uploaded, the server downloads it by itself.
         """
 
-        body = {'data': {'description': 'default', 'file_type': 'form_media'}}
+        metadata = file['metadata']
+        body = {
+            'data': {
+                # The name of the layer, for a map
+                'description': file.get('description') or 'default',
+                'file_type': file['file_type'],
+            }
+        }
         if redirect_url := metadata.get('redirect_url'):
             body['data']['metadata'] = json.dumps({'redirect_url': redirect_url})
         else:

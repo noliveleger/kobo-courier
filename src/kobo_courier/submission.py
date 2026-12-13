@@ -31,6 +31,8 @@ class OutgoingSubmission:
     missing_files: list[str] = field(default_factory=list)
     # It changes each time that the submission is edited
     uuid: str = ''
+    # The one that the project has and that this one replaces, for an edit
+    replaced_uuid: str | None = None
     # Not finalized in Enketo
     is_draft: bool = False
 
@@ -151,6 +153,19 @@ class SubmissionXml:
                 'formVersions',
                 ' '.join(version_uids[uid] for uid in form_versions),
             )
+
+    def set_edit(self, root_uuid: str, replaced_uuid: str, uuid: str) -> None:
+        """
+        Make an edit of a submission that the project has already, whose current uuid
+        there is `replaced_uuid`.
+        """
+
+        meta = get_child(self._root, 'meta')
+        if meta is None:
+            meta = _add_child(self._root, 'meta')
+        _set_child_text(meta, 'instanceID', f'uuid:{uuid}')
+        _set_child_text(meta, 'rootUuid', f'uuid:{root_uuid}')
+        _set_child_text(meta, 'deprecatedID', f'uuid:{replaced_uuid}')
 
     def set_project(
         self, asset_uid: str, formhub_uuid: str, submission_date: str | None

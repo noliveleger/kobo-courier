@@ -156,6 +156,14 @@ CREATE TABLE IF NOT EXISTS status_deliveries (
     status TEXT NOT NULL,
     PRIMARY KEY (destination, submission_id)
 );
+-- The edits that were being sent, to carry on if the answer never came
+CREATE TABLE IF NOT EXISTS edits (
+    destination TEXT NOT NULL,
+    submission_id INTEGER NOT NULL,
+    uuid TEXT NOT NULL,
+    replaced_uuid TEXT NOT NULL,
+    PRIMARY KEY (destination, submission_id)
+);
 -- The submissions that the server failed on, to send them last the next time
 CREATE TABLE IF NOT EXISTS failures (
     destination TEXT NOT NULL,
@@ -163,6 +171,8 @@ CREATE TABLE IF NOT EXISTS failures (
     PRIMARY KEY (destination, submission_id)
 );
 """
+# `{type of file: folder}`
+PROJECT_FILE_DIRS = {'form_media': 'form_media', 'map_layer': 'map_layers'}
 UPLOAD_FILENAME = 'upload.json'
 
 XLSFORM_SUFFIXES = ('.xls', '.xlsx')

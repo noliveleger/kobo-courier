@@ -42,7 +42,9 @@ class FakeDestination:
         # Answers to give before the real ones to the submissions
         self.failures = []
         self.dates_count = 0
+        self.file_descriptions = []
         self.form_media = {}
+        self.map_layers = {}
         # `{instanceID: uid}`
         self.statuses = {}
         # `(method, status, number of submissions)` of each change
@@ -51,7 +53,8 @@ class FakeDestination:
         self.is_data_visible = True
         # Number of requests that sent something
         self.posts_count = 0
-        # `{instanceID: {'xml': bytes, 'files': {name: content}}}`
+        # `{instanceID: {'xml': bytes, 'files': {name: content}}}`. An edited one also
+        # has a `root_uuid` and the `old_uuids`
         self.submissions = {}
         # `{root uuid: supplement}`
         self.supplements = defaultdict(dict)
@@ -120,7 +123,11 @@ class FakeDestination:
             )
         if path == '/files/':
             parts = _read_multipart(request)
-            self.form_media[parts['content'][0]] = parts['content'][1]
+            files = {b'form_media': self.form_media, b'map_layer': self.map_layers}[
+                parts['file_type'][1]
+            ]
+            files[parts['content'][0]] = parts['content'][1]
+            self.file_descriptions.append(parts['description'][1].decode())
             return httpx.Response(201, json={})
         if path == '/versions/':
             results = [{'uid': uid} for uid in reversed(self.versions)]
@@ -131,7 +138,9 @@ class FakeDestination:
         ):
             return self._handle_features(request, path.split('/')[2])
         if match := re.fullmatch(r'/data/([\w-]+)/supplement/', path):
-            if f'uuid:{match[1]}' not in self.submissions:
+            if f'uuid:{match[1]}' not in map(
+                self._get_root_uuid, list(self.submissions)
+            ):
                 return httpx.Response(404, json={'detail': 'Not found.'})
             supplement = self.supplements[match[1]]
             if request.method == 'PATCH' and (
@@ -161,6 +170,35 @@ class FakeDestination:
         for submission_id in ids:
             self.statuses[instance_ids[submission_id]] = status
         return httpx.Response(200, json={'detail': 'updated'})
+
+    def _edit(self, xml, root, replaced_id):
+        """
+        Replace a submission, see `_get_instance()` of KPI.
+        """
+
+        if replaced_id not in self.submissions:
+            is_old = any(
+                replaced_id in submission.get('old_uuids', ())
+                for submission in self.submissions.values()
+            )
+            return _answer(410 if is_old else 404, 'Invalid submission')
+        instance_id = root.findtext('{*}meta/{*}instanceID')
+        submission = self.submissions[replaced_id]
+        assert root.findtext('{*}meta/{*}rootUuid') == self._get_root_uuid(replaced_id)
+        submission['root_uuid'] = self._get_root_uuid(replaced_id)
+        submission.setdefault('old_uuids', []).append(replaced_id)
+        submission['xml'] = xml
+        # The ids depend on the order
+        self.submissions = {
+            instance_id if key == replaced_id else key: value
+            for key, value in self.submissions.items()
+        }
+        if replaced_id in self.statuses:
+            self.statuses[instance_id] = self.statuses.pop(replaced_id)
+        return None
+
+    def _get_root_uuid(self, instance_id):
+        return self.submissions[instance_id].get('root_uuid', instance_id)
 
     def _handle_features(self, request, uid):
         """
@@ -201,7 +239,7 @@ class FakeDestination:
                 {
                     '_id': submission_id,
                     '_uuid': instance_id.removeprefix('uuid:'),
-                    'meta/rootUuid': instance_id,
+                    'meta/rootUuid': self._get_root_uuid(instance_id),
                     '_validation_status': {'uid': status} if status else {},
                 }
             )
@@ -273,7 +311,14 @@ class FakeDestination:
         instance_id = root.findtext('{*}meta/{*}instanceID')
 
         submission = self.submissions.get(instance_id)
-        if submission is None:
+        replaced_id = root.findtext('{*}meta/{*}deprecatedID')
+        is_edit = replaced_id and not (submission and submission['xml'] == xml)
+        if is_edit:
+            if error := self._edit(xml, root, replaced_id):
+                return error
+            submission = self.submissions[instance_id]
+            is_new = True
+        elif submission is None:
             submission = {'xml': xml, 'files': {}}
             self.submissions[instance_id] = submission
             is_new = True

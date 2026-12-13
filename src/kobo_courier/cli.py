@@ -700,7 +700,8 @@ def push(
     Send submissions to a project: an export of Enketo, or a downloaded project.
 
     What the target project already has is left out, so the same submissions can be
-    sent to it again.
+    sent to it again. The ones that were edited since replace the previous ones, unless
+    somebody edited them there too.
 
     If the project is encrypted, everything is encrypted here before it is sent.
     Data that is encrypted already is decrypted first, which needs its private key.
