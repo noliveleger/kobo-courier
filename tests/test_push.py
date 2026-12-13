@@ -6,9 +6,10 @@ import httpx
 import pytest
 from lxml import etree
 
+from kobo_courier.api.constants import MAX_ATTEMPTS_WHEN_BUSY
 from kobo_courier.api.kpi import KpiClient
 from kobo_courier.api.openrosa import OpenRosaClient
-from kobo_courier.constants import DEFAULT_THREADS
+from kobo_courier.constants import DEFAULT_THREADS, MAX_USELESS_PAUSES
 from kobo_courier.crypto import generate_key_pair
 from kobo_courier.enketo import open_export
 from kobo_courier.exceptions import CourierError
@@ -875,8 +876,9 @@ def test_submission_that_blocks_server_is_left_out(
     report = _send_to_copy(store, key_store, destination_server, threads=2)
     assert (report.sent, report.interruption) == (7, None)
     assert report.failed.keys() == {'uuid-2'}
-    # At least one of the others has to go well first
-    assert 3 <= attempts_count <= 5
+    # At least one of the others has to go well first. Before that, five pauses in a
+    # row that changed nothing would have stopped everything
+    assert MAX_ATTEMPTS_WHEN_BUSY <= attempts_count <= 1 + MAX_USELESS_PAUSES
 
 
 def test_push_to_existing_project(server, store, key_store, destination_server):
