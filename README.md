@@ -1,0 +1,89 @@
+# kobo-courier
+
+Download, decrypt and transfer the submissions of KoboToolbox projects, from the
+command line.
+
+[ODK Briefcase](https://github.com/getodk/briefcase) was the usual way to get encrypted
+submissions out of a server and to decrypt them. It has been deprecated since 2022, and
+its authors recommend ODK Central instead. But that is another server, which is no help
+to those who use KoboToolbox. kobo-courier is an open source replacement made for them.
+
+Since it already downloads submissions and knows how to send them, it also does the work
+of two other tools. One application covers it all:
+
+- **Encrypted data, instead of ODK Briefcase.** Create the keys, encrypt a project,
+  download its submissions with their files, and decrypt them. It does not export to CSV:
+  the decrypted submissions are XML files, next to their attachments.
+- **Transfers, like [kobo-transfer](https://github.com/kobotoolbox/kobo-transfer).** Copy
+  a project and its submissions to another account or another server, encrypted or not,
+  with the versions of its form, its validation statuses, its transcripts, its
+  translations and its qualitative analysis. A transfer that was interrupted carries on
+  where it stopped. It also sends the ZIP files that Enketo exports from a browser.
+- **Dummy submissions, like [mockobo](https://github.com/kobotoolbox/mockobo).** For
+  developers, to test a form. This is not available yet.
+
+Submissions are decrypted on your computer, and the private key never leaves it.
+Encrypted data is only sent encrypted, unless you ask otherwise.
+
+> [!WARNING]
+> **This is not an official KoboToolbox product.** It is neither endorsed nor supported by
+> KoboToolbox: please do not contact its support team about this application, open an
+> issue in this repository instead.
+>
+> **This is alpha software.** It may contain bugs, lose or duplicate data, and change
+> without notice from one version to the next. Try it on a test project first, keep a
+> backup of your data and of your private keys, and check the result before you delete
+> anything from the original project.
+>
+> It is provided "as is", without warranty of any kind. **Use it at your own risk.**
+
+## Quick start
+
+Python 3.12 or later is required:
+
+```shell
+python3 -m venv .venv
+source .venv/bin/activate  # on Windows: .venv\Scripts\activate
+pip install -e .
+kobo-courier accounts add my-account --server eu   # it asks for your API token
+kobo-courier projects
+kobo-courier pull <project uid>
+kobo-courier push <project uid> --to-account <other account>
+```
+
+`kobo-courier help` explains the rest.
+
+## Documentation
+
+- [Installation](docs/installation.md)
+- [Downloading submissions](docs/download.md): accounts, private keys, updates
+- [Encrypted projects](docs/encryption.md): create the keys, encrypt a project, passphrases
+- [Sending submissions](docs/transfer.md): to another project, account or server, or from a
+  ZIP file of Enketo. What is kept and what is lost
+- [Connections and server errors](docs/connections.md): how fast it goes, why it stops
+- [Files](docs/files.md): what is saved on your computer, and where
+- [Development](docs/development.md)
+
+## Written with AI
+
+The code, the tests and the documentation were written with
+[Claude Code](https://claude.com/claude-code) (Claude Opus), under the supervision of
+[Olivier Léger](https://github.com/noliveleger), who made the decisions and tested the
+application.
+
+## Status
+
+| Feature                                                                               | State |
+|---------------------------------------------------------------------------------------|---|
+| Download and decrypt (command line)                                                   | Done |
+| Create keys and encrypt a project (command line)                                      | Done |
+| Send a ZIP file from Enketo, or a project to another account or server (command line) | Done |
+| Transcripts, translations and qualitative analysis of the submissions                 | Done |
+| Validation statuses of the submissions that are sent                                  | Done |
+| Developer mode: send dummy submissions to test a form, like mockobo                   | To do |
+
+## License
+
+kobo-courier follows the license of [KPI](https://github.com/kobotoolbox/kpi):
+[AGPL-3.0](LICENSE). Some files of the tests come from other projects and keep their own
+license, Apache 2.0, see [tests/fixtures](tests/fixtures/README.md).

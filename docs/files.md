@@ -1,0 +1,21 @@
+# Files
+
+Everything goes to `storage` in the current folder, unless `--storage` or
+`KOBO_COURIER_STORAGE_DIR` says otherwise. **Decrypted submissions are saved there
+in plain text.** The folder ignores itself in Git.
+
+```
+storage/<server>/<project uid>/
+├── submissions/<root uuid>/       submission.xml and its attachments
+├── decrypted/<root uuid>/         the same, once decrypted
+├── supplements/<root uuid>.json   its transcripts, translations and analysis
+├── reports/<date>-<operation>.txt, and the errors of a transfer in a `.csv`
+├── project/
+│   ├── project.json
+│   ├── versions/<uid>.json        each deployed version of the form
+│   └── form_media/                files that the form uses
+└── .courier/                      hidden: what was downloaded and sent
+```
+
+The folder of a submission holds nothing but `submission.xml` and its attachments,
+like in the ZIP file that Enketo exports.

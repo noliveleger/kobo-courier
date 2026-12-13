@@ -1,0 +1,106 @@
+from kobo_courier.supplement import Kind
+
+# The server failed, or was too busy several times in a row. The request may be right
+SERVER_FAILURE_STATUS_CODES = frozenset({500, 502, 504})
+MAX_FAILURES = 10
+FAILURES_WINDOW_SIZE = 100
+
+PULL_BATCH_SIZE = 50
+# The server does not give this file or cannot read it. Any other error means that it
+# is unavailable, so the pull has to stop
+FILE_ERROR_STATUS_CODES = SERVER_FAILURE_STATUS_CODES | {400, 403, 404, 410}
+# It cannot list these submissions. They are for the next pull
+LIST_ERROR_STATUS_CODES = SERVER_FAILURE_STATUS_CODES | {400}
+
+# The server refuses this submission, but may accept the next ones. Any other
+# error stops everything
+SUBMISSION_ERROR_STATUS_CODES = frozenset({400, 413})
+CARRY_ON_MESSAGE = (
+    'To carry on, send them again to the same project: what is already there is left '
+    'out'
+)
+DROPPED_FILES_MESSAGE = (
+    'Files lost, because the server deletes the ones of the questions that are '
+    'neither in the current form nor in the version of the submission'
+)
+DRAFTS_MESSAGE = (
+    'Sent, although they are drafts: nobody checked that they are complete, and they '
+    'may hold data of hidden questions. Delete them from Enketo, the server '
+    'refuses to receive them again once they are finalized'
+)
+EDITED_MESSAGE = 'edited since it was sent, the project keeps the previous data'
+FORCED_VERSION_MESSAGE = (
+    'Sent with the current version of the form, because they do not say which one '
+    'they were collected with. The files of the questions that this version does not '
+    'have are lost'
+)
+LOST_HISTORY_MESSAGE = (
+    'Their data may be wrong or hidden: they were edited with several versions of '
+    'the form, and the server only remembers the one they were collected with'
+)
+LOST_SUBMISSIONS_MESSAGE = (
+    'Missing from the file, although Enketo lists them. They may still be in the '
+    'browser'
+)
+MISSING_FILES_MESSAGE = 'Sent without some of their files, which could not be obtained'
+MISSING_FORM_MEDIA_MESSAGE = (
+    'The form uses these files, which could not be downloaded. Add them to the '
+    'project, in its settings'
+)
+PAIRED_DATA_MESSAGE = (
+    'The form uses the data of other projects, through these files. Connect these '
+    'projects to the new one, it does not work without them'
+)
+NOT_ALL_FILES_MESSAGE = (
+    'the project already has this submission, but not all its files. Delete it from '
+    'the project, then send it again'
+)
+NO_VERSION_MESSAGE = 'it does not say which version of the form it was collected with'
+UNCHECKED_FILES_MESSAGE = (
+    'Already there, but your account cannot see whether the project has all their '
+    'files'
+)
+UNKNOWN_ROOT_UUID_MESSAGE = (
+    'Error: they were edited, but their original uuid is unknown. Sent with their '
+    'current one, they are duplicates if the original was sent too'
+)
+UNVERIFIED_SIGNATURE_MESSAGE = 'Sent, but their signature could not be verified'
+# The other warnings are about nothing that this transfer lost
+ERROR_MESSAGES = frozenset(
+    {DROPPED_FILES_MESSAGE, LOST_SUBMISSIONS_MESSAGE, UNKNOWN_ROOT_UUID_MESSAGE}
+)
+
+# The server reads all the submissions of a request at once
+STATUSES_BATCH_SIZE = 200
+STATUSES_ERROR_STATUS_CODES = SERVER_FAILURE_STATUS_CODES | {400}
+FAILED_STATUSES_MESSAGE = 'Validation statuses that could not be sent'
+KEPT_STATUSES_MESSAGE = (
+    'Validation statuses that were changed in the project, which keeps its own one'
+)
+STATUS_NAMES = {
+    '': 'none',
+    'validation_status_approved': 'approved',
+    'validation_status_not_approved': 'not approved',
+    'validation_status_on_hold': 'on hold',
+}
+
+DISABLED_REFUSAL = 'the option was off'
+OLD_PULL_REFUSAL = (
+    'update the project first. It was downloaded with an older version of '
+    'KoboCourier, which left them out'
+)
+ENCRYPTED_REFUSAL = 'the project is encrypted, so it cannot hold them'
+FAILED_SUPPLEMENTS_MESSAGE = (
+    'Transcripts, translations and analysis that could not be sent'
+)
+KEPT_SUPPLEMENTS_MESSAGE = (
+    'Transcripts, translations and analysis that were changed in the project, which '
+    'keeps its own'
+)
+SUPPLEMENT_NAMES = {
+    Kind.TRANSCRIPT: 'transcripts',
+    Kind.TRANSLATION: 'translations',
+    Kind.ANALYSIS: 'responses to the analysis questions',
+}
+# The server refuses this value, but may accept the next ones
+VALUE_ERROR_STATUS_CODES = SERVER_FAILURE_STATUS_CODES | {400, 404}

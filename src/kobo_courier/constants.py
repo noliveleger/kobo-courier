@@ -1,0 +1,168 @@
+import re
+
+APP_NAME = 'kobo-courier'
+
+# Requests to the server at the same time
+DEFAULT_THREADS = 4
+MAX_THREADS = 32
+
+# `{name: (KPI URL, KoboCAT URL)}`
+PUBLIC_SERVERS = {
+    'global': ('https://kf.kobotoolbox.org', 'https://kc.kobotoolbox.org'),
+    'eu': ('https://eu.kobotoolbox.org', 'https://kc-eu.kobotoolbox.org'),
+}
+
+# Characters that Windows refuses in file names, plus the path separators of
+# every platform
+FORBIDDEN_CHARACTERS_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+MEDIA_QUESTION_TYPES = frozenset(
+    {'audio', 'audit', 'background-audio', 'file', 'image', 'video'}
+)
+
+# `__version__`, `_version_`, `_version__001`... Same as `FUZZY_VERSION_RE` in
+# formpack
+VERSION_FIELD_RE = re.compile(r'__?version__?(\d{3})?')
+
+# Lets a computer without a keyring, such as a headless server, work anyway. With
+# several accounts, each one has its own, e.g. `KOBO_COURIER_TOKEN_WORK`, so that
+# the token of a server is never sent to another one
+TOKEN_VARIABLE = 'KOBO_COURIER_TOKEN'
+
+ANONYMOUS_USERNAME = 'AnonymousUser'
+
+ENKETO_META_FILENAME = 'meta.json'
+
+# Not the one of the API tokens: a key and an account can have the same name
+KEYRING_SERVICE = f'{APP_NAME} private keys'
+
+SUBMISSION_FILENAME = 'submission.xml'
+# AES-256
+AES_KEY_SIZE = 32
+CHUNK_SIZE = 1024 * 1024
+# The one of the instructions of KoboToolbox
+RSA_KEY_SIZE = 2048
+ENCRYPTED_SUFFIX = '.enc'
+# Those of the envelopes of Collect and Enketo
+ENVELOPE_NAMESPACE = 'http://opendatakit.org/submissions'
+OPENROSA_NAMESPACE = 'http://openrosa.org/xforms'
+
+HELP = """
+Download, decrypt and send KoboToolbox submissions.
+
+[bold]Getting started[/bold]
+
+\b
+1. Add your account. Its API token is in KoboToolbox, under
+   Account settings > Security. It is asked for, then hidden.
+   [cyan]kobo-courier accounts add work --server eu[/cyan]
+2. Find the UID of your project.
+   [cyan]kobo-courier projects[/cyan]
+3. Only if the project is encrypted: tell where its private key is.
+   [cyan]kobo-courier keys add path/to/MyPrivateKey.pem \\
+       --project aBcDeFgHiJkLmNoPqRsTuV[/cyan]
+4. Download its submissions to ./storage. `--decrypt` also decrypts them.
+   [cyan]kobo-courier pull aBcDeFgHiJkLmNoPqRsTuV[/cyan]
+   [cyan]kobo-courier pull aBcDeFgHiJkLmNoPqRsTuV --decrypt[/cyan]
+
+[bold]To create an encrypted project[/bold]
+
+\b
+From an XLSForm, which creates the project on your account, or from a project that
+has no submissions yet. It asks for your keys, and can create them.
+   [cyan]kobo-courier encrypt path/to/MyForm.xlsx[/cyan]
+
+[bold]To send submissions[/bold]
+
+\b
+From a file exported by Enketo, or to another account or server. The second one
+creates the same project there, with all the versions of its form.
+   [cyan]kobo-courier push path/to/MyForm.zip[/cyan]
+   [cyan]kobo-courier push aBcDeFgHiJkLmNoPqRsTuV --to-account work[/cyan]
+
+[bold]With several accounts[/bold]
+
+\b
+   [cyan]kobo-courier accounts use work[/cyan]
+
+[bold]If a server is slow, or can do more[/bold]
+
+\b
+   [cyan]kobo-courier servers set eu --threads 8[/cyan]
+
+[cyan]kobo-courier help COMMAND[/cyan] gives the options of a command.
+"""
+UID_LENGTH = 22
+TYPER_SETTINGS = {'help_option_names': ['-h', '--help']}
+
+# How often to look whether the user wants to stop, in seconds
+CHECK_INTERVAL = 0.2
+# Seconds to leave to a server that is too busy. They double each time
+FIRST_PAUSE = 30
+MAX_PAUSE = 300
+# Pauses in a row that may change nothing
+MAX_USELESS_PAUSES = 5
+# Requests that have to go well before the server gets one more at the same time
+RECOVERY_COUNT = 50
+
+DATABASE_FILENAME = 'courier.sqlite3'
+JSON_COLUMNS = ('files', 'missing_files', 'deleted_files')
+DATABASE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS submissions (
+    id INTEGER PRIMARY KEY,
+    uuid TEXT NOT NULL,
+    root_uuid TEXT NOT NULL,
+    folder TEXT NOT NULL UNIQUE,
+    submission_time TEXT NOT NULL,
+    submitted_by TEXT NOT NULL,
+    validation_status TEXT NOT NULL,
+    is_encrypted INTEGER NOT NULL,
+    files TEXT NOT NULL,
+    missing_files TEXT NOT NULL,
+    deleted_files TEXT NOT NULL,
+    is_deleted INTEGER NOT NULL,
+    signature_status TEXT,
+    iv_scheme TEXT,
+    decryption_error TEXT
+);
+-- What was sent to other projects. `destination` is `<KPI URL>/<asset uid>`
+CREATE TABLE IF NOT EXISTS copied_versions (
+    destination TEXT NOT NULL,
+    version_uid TEXT NOT NULL,
+    copy_uid TEXT NOT NULL,
+    PRIMARY KEY (destination, version_uid)
+);
+CREATE TABLE IF NOT EXISTS copies (destination TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS deliveries (
+    destination TEXT NOT NULL,
+    submission_id INTEGER NOT NULL,
+    uuid TEXT NOT NULL,
+    PRIMARY KEY (destination, submission_id)
+);
+-- The transcripts, the translations and the analysis, see `get_digest()`
+CREATE TABLE IF NOT EXISTS supplements (
+    submission_id INTEGER PRIMARY KEY,
+    digest TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS supplement_deliveries (
+    destination TEXT NOT NULL,
+    submission_id INTEGER NOT NULL,
+    digest TEXT NOT NULL,
+    PRIMARY KEY (destination, submission_id)
+);
+CREATE TABLE IF NOT EXISTS status_deliveries (
+    destination TEXT NOT NULL,
+    submission_id INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    PRIMARY KEY (destination, submission_id)
+);
+-- The submissions that the server failed on, to send them last the next time
+CREATE TABLE IF NOT EXISTS failures (
+    destination TEXT NOT NULL,
+    submission_id INTEGER NOT NULL,
+    PRIMARY KEY (destination, submission_id)
+);
+"""
+UPLOAD_FILENAME = 'upload.json'
+
+XLSFORM_SUFFIXES = ('.xls', '.xlsx')

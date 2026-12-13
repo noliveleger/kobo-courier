@@ -1,0 +1,315 @@
+import pytest
+from cryptography.hazmat.primitives.serialization import (
+    BestAvailableEncryption,
+    Encoding,
+    PrivateFormat,
+)
+from rich.text import Text
+from typer.testing import CliRunner
+
+from kobo_courier import cli
+from kobo_courier.api.kpi import KpiClient
+from kobo_courier.api.openrosa import OpenRosaClient
+from kobo_courier.constants import DEFAULT_THREADS
+from kobo_courier.crypto import load_private_key
+from kobo_courier.exceptions import CourierError, PassphraseError
+from kobo_courier.keys import KeyStore
+from kobo_courier.servers import ServerStore
+from tests.encrypted_project import (
+    ENKETO_SUBMISSIONS,
+    KEY_PATH,
+    add_encrypted_submissions,
+)
+from tests.fake_destination import COPY_UID, FakeDestination
+from tests.fake_server import ASSET_UID, FakeKpi
+
+runner = CliRunner()
+
+
+@pytest.fixture
+def server(monkeypatch):
+    server = FakeKpi()
+    monkeypatch.setattr(
+        cli,
+        'KpiClient',
+        lambda url, token: KpiClient(url, token, server.transport),
+    )
+    return server
+
+
+def test_help_shows_how_to_start():
+    for arguments in ([], ['help'], ['--help'], ['-h']):
+        output = _get_help(*arguments)
+        assert 'Getting started' in output
+        assert 'kobo-courier accounts add work --server eu' in output
+
+
+def test_help_of_command():
+    output = _get_help('help', 'accounts', 'add')
+    assert '--kpi-url' in output
+    output = _get_help('help', 'pull')
+    assert '--refresh' in output
+
+
+def test_pull(server, tmp_path):
+    server.versions['v1'] = {'survey': []}
+    server.add_submission(
+        1,
+        'uuid-1',
+        f'<{ASSET_UID}><name>Ada</name>'
+        f'<meta><instanceID>uuid:uuid-1</instanceID></meta></{ASSET_UID}>',
+    )
+    arguments = ['accounts', 'add', 'work', '--kpi-url', server.url]
+    result = runner.invoke(
+        cli.app, [*arguments, '--kc-url', server.url], input='secret\n'
+    )
+    assert result.exit_code == 0, result.output
+    assert 'secret' not in result.output
+    config_files = (tmp_path / 'config').iterdir()
+    assert not any(
+        'secret' in path.read_text(encoding='utf-8') for path in config_files
+    )
+
+    result = runner.invoke(cli.app, ['pull', ASSET_UID])
+    assert result.exit_code == 0, result.output
+    assert '1 new submissions downloaded' in result.output
+    (report_path,) = tmp_path.glob('storage/*/*/reports/*-pull.txt')
+    assert '1 new submissions downloaded' in report_path.read_text(encoding='utf-8')
+    (path,) = tmp_path.glob('storage/*/*/submissions/uuid-1/submission.xml')
+    assert 'Ada' in path.read_text(encoding='utf-8')
+
+
+def test_pull_and_decrypt(server, tmp_path):
+    _add_account(server, 'work')
+    add_encrypted_submissions(server)
+    _invoke('keys', 'add', str(KEY_PATH))
+    count = len(ENKETO_SUBMISSIONS)
+
+    output = _invoke('pull', ASSET_UID, '--decrypt')
+    assert f'{count} new submissions downloaded' in output
+    assert f'{count} submissions decrypted' in output
+    decrypted_paths = list(tmp_path.glob('storage/*/*/decrypted/*/submission.xml'))
+    assert len(decrypted_paths) == count
+
+    output = _invoke('pull', ASSET_UID, '--decrypt')
+    assert f'{count} submissions already decrypted' in output
+
+
+def test_accounts(server):
+    _add_account(server, 'first')
+    output = _add_account(server, 'second')
+    assert 'accounts use second' in output
+    assert 'first' in _invoke('accounts', 'current')
+
+    _invoke('accounts', 'use', 'second')
+    assert 'second' in _invoke('accounts', 'current')
+    starred_lines = [x for x in _invoke('accounts', 'list').splitlines() if '*' in x]
+    assert len(starred_lines) == 1
+    assert 'second' in starred_lines[0]
+
+    assert 'Account: second' in _invoke('projects')
+    server.asset['deployment__active'] = False
+    output = _invoke('projects', '--account', 'first')
+    assert 'Account: first' in output
+    assert 'archived' in output
+    _invoke('accounts', 'remove', 'second')
+    assert 'first' in _invoke('accounts', 'current')
+
+
+def test_key_of_project(server, tmp_path):
+    _add_account(server, 'work')
+    _invoke('keys', 'create', str(tmp_path / 'right.pem'))
+    _invoke('keys', 'create', str(tmp_path / 'wrong.pem'))
+    arguments = ['keys', 'add', str(tmp_path / 'right.pem'), '--project', ASSET_UID]
+    server.versions = {'v1': {'survey': []}}
+    with pytest.raises(CourierError, match='not encrypted'):
+        _invoke(*arguments)
+
+    public_key = (tmp_path / 'right-public.pem').read_text(encoding='utf-8')
+    server.versions['v1']['settings'] = {'public_key': public_key}
+    arguments[2] = str(tmp_path / 'wrong.pem')
+    with pytest.raises(CourierError, match='is not the key of the project'):
+        _invoke(*arguments)
+    arguments[2] = str(tmp_path / 'right.pem')
+    assert 'added for the project Survey' in _invoke(*arguments)
+
+    keys = {key.name: key for key in KeyStore(tmp_path / 'config').get_all()}
+    assert keys['right'].projects == {f'{server.url}/{ASSET_UID}': 'Survey'}
+    assert keys['wrong'].projects == {}
+
+
+def test_passphrase_is_saved_if_wanted(server, tmp_path):
+    _add_account(server, 'work')
+    add_encrypted_submissions(server)
+    path = tmp_path / 'protected.pem'
+    path.write_bytes(
+        load_private_key(KEY_PATH.read_bytes()).private_bytes(
+            Encoding.PEM, PrivateFormat.PKCS8, BestAvailableEncryption(b'open sesame')
+        )
+    )
+    _invoke('keys', 'add', str(path), input='open sesame\nn\n')
+    _invoke('pull', ASSET_UID)
+
+    # Not saved, so it is asked for again. It is saved this time
+    output = _invoke('decrypt', ASSET_UID, input='wrong\nopen sesame\ny\n')
+    assert 'The passphrase is wrong' in output
+    assert 'sesame' not in output
+    config_files = (tmp_path / 'config').iterdir()
+    assert not any(
+        'sesame' in file.read_text(encoding='utf-8') for file in config_files
+    )
+
+    output = _invoke('pull', ASSET_UID, '--refresh', '--decrypt')
+    assert f'{len(ENKETO_SUBMISSIONS)} submissions decrypted' in output
+    assert 'Passphrase of' not in output
+
+    (key,) = KeyStore(tmp_path / 'config').get_all()
+    _invoke('keys', 'remove', key.name)
+    with pytest.raises(PassphraseError):
+        KeyStore(tmp_path / 'config').load(key, lambda key: 'wrong')
+
+
+def test_push_to_another_account(server, monkeypatch, tmp_path):
+    destination_server = FakeDestination()
+    servers = {s.url: s for s in (server, destination_server)}
+    tokens = []
+
+    def _get_client(client_class):
+        def _create(url, token):
+            tokens.append((url, token))
+            return client_class(url, token, servers[url].transport)
+
+        return _create
+
+    monkeypatch.setattr(cli, 'KpiClient', _get_client(KpiClient))
+    monkeypatch.setattr(cli, 'OpenRosaClient', _get_client(OpenRosaClient))
+    _add_account(server, 'first')
+    _add_account(destination_server, 'second')
+
+    server.versions['v1'] = {'survey': [{'type': 'text', 'name': 'name'}]}
+    server.add_submission(
+        1,
+        'uuid-1',
+        f'<{ASSET_UID} id="{ASSET_UID}"><name>Ada</name><__version__>v1</__version__>'
+        f'<meta><instanceID>uuid:uuid-1</instanceID></meta></{ASSET_UID}>',
+    )
+    _invoke('pull', ASSET_UID)
+    arguments = ['push', ASSET_UID, '--to-account', 'second']
+    result = runner.invoke(cli.app, arguments, input='n\n')
+    assert result.exit_code == 1
+    assert 'on the account second' in result.output
+    assert not destination_server.asset['has_deployment']
+
+    output = _invoke(*arguments, '--yes')
+    assert '1 submissions sent' in output
+    assert list(destination_server.submissions) == ['uuid:uuid-1']
+
+    # It would be another copy, unless told otherwise
+    output = runner.invoke(cli.app, arguments, input='n\n').output
+    assert f'already copied to {COPY_UID}' in ' '.join(output.split())
+    output = _invoke(*arguments, '--target-asset-uid', COPY_UID, '--yes')
+    assert 'already copied' not in output
+    assert '1 submissions already there' in output
+    with pytest.raises(CourierError, match='for a new project'):
+        _invoke(*arguments, '--target-asset-uid', COPY_UID, '--name', 'Other')
+
+    # Somebody translates the submission, then the account chooses to send that too
+    server.advanced_features = [
+        {
+            'question_xpath': 'name',
+            'action': 'manual_translation',
+            'params': [{'language': 'en'}],
+        }
+    ]
+    date = '2026-12-01T10:00:00Z'
+    version = {
+        '_data': {'language': 'en', 'source_language': 'fr', 'value': 'Ada'},
+        '_dateCreated': date,
+        '_dateAccepted': date,
+    }
+    server.supplements['uuid-1'] = {
+        'name': {'manual_translation': {'en': {'_versions': [version]}}}
+    }
+    _invoke('pull', ASSET_UID, '--account', 'first')
+    arguments += ['--target-asset-uid', COPY_UID, '--yes']
+    assert 'use `--supplements`' in _invoke(*arguments)
+    assert destination_server.supplements == {}
+    # It is the setting of the account that sends, not of the one that receives
+    _invoke('accounts', 'set', 'second', '--supplements')
+    assert 'use `--supplements`' in _invoke(*arguments)
+    _invoke('accounts', 'set', 'first', '--supplements')
+    assert 'use `--supplements`' in _invoke(*arguments, '--no-supplements')
+    assert 'Added to 1 submissions: 1 translations' in _invoke(*arguments)
+    assert not [*tmp_path.glob('storage/*/*/reports/*.csv')]
+
+    # Another one names a version that the project does not have
+    xml = f'<{ASSET_UID} id="{ASSET_UID}"><__version__>v9</__version__></{ASSET_UID}>'
+    server.add_submission(2, 'uuid-2', xml)
+    _invoke('pull', ASSET_UID, '--account', 'first')
+    result = runner.invoke(cli.app, arguments)
+    (path,) = tmp_path.glob('storage/*/*/reports/*-push-errors.csv')
+    assert (result.exit_code, f'Errors: {path}' in result.output) == (1, True)
+    header, error = path.read_text(encoding='utf-8-sig').splitlines()
+    assert header == 'rootUuid,error'
+    assert error.startswith('uuid-2,') and 'the version v9' in error
+
+
+def test_permissions(server, tmp_path):
+    _add_account(server, 'work')
+    server.asset |= {
+        'deployment__submission_count': None,
+        'owner__username': 'bob',
+        'permissions': [
+            {
+                'user': '/api/v2/users/ada/',
+                'permission': '/api/v2/permissions/view_asset/',
+            }
+        ],
+    }
+    output = _invoke('projects')
+    assert 'bob' in output
+    assert not any(word in output for word in ('None', 'pull', 'push'))
+    with pytest.raises(CourierError, match='not allowed to see its submissions'):
+        _invoke('pull', ASSET_UID)
+    assert not (tmp_path / 'storage').exists()
+
+    server.asset['permissions'][0][
+        'permission'
+    ] = '/api/v2/permissions/add_submissions/'
+    assert 'push' in _invoke('projects')
+
+
+def test_threads_of_server(server, tmp_path):
+    _add_account(server, 'work')
+    server_store = ServerStore(tmp_path / 'config')
+    assert server_store.get_threads(server.url) == DEFAULT_THREADS
+    _invoke('servers', 'set', server.url, '--threads', '7')
+    assert server_store.get_threads(server.url) == 7
+    assert ' 7 ' in _invoke('servers', 'list')
+    with pytest.raises(CourierError, match='No account uses'):
+        _invoke('servers', 'set', 'eu', '--threads', '7')
+
+
+def _add_account(server, name):
+    arguments = ['accounts', 'add', name, '--kpi-url', server.url]
+    result = runner.invoke(
+        cli.app, [*arguments, '--kc-url', server.url], input='secret\n'
+    )
+    assert result.exit_code == 0, result.output
+    return result.output
+
+
+def _get_help(*arguments):
+    """
+    Typer colors the help on GitHub, even if the output is not a terminal.
+    """
+
+    return Text.from_ansi(runner.invoke(cli.app, arguments).output).plain
+
+
+def _invoke(*arguments, input=None):
+    result = runner.invoke(cli.app, arguments, input=input)
+    if isinstance(result.exception, CourierError):
+        raise result.exception
+    assert result.exit_code == 0, result.output
+    return result.output
