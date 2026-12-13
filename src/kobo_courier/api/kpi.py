@@ -1,6 +1,8 @@
 import json
-from collections.abc import Iterator
+import unicodedata
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass, field
+from itertools import batched
 from pathlib import Path
 from typing import Any
 
@@ -9,9 +11,12 @@ from lxml import etree
 
 from kobo_courier.api.client import ApiClient, get_mimetype
 from kobo_courier.api.constants import (
+    ATTACHMENT_FIELDS,
     IMPORT_POLLING_DELAY,
     IMPORT_TIMEOUT,
     PAGE_SIZE,
+    ROOT_UUIDS_PER_REQUEST,
+    SUBMISSION_FIELDS,
     SUPPLEMENT_SCHEMA,
 )
 from kobo_courier.exceptions import ApiError, AuthenticationError
@@ -128,16 +133,20 @@ class KpiClient(ApiClient):
     def get_asset(self, asset_uid: str) -> dict:
         return self._get_json(f'/api/v2/assets/{asset_uid}/')
 
-    def get_attachments_count(self, asset_uid: str, uuid: str) -> int | None:
+    def get_attachment_names(self, asset_uid: str, root_uuid: str) -> set[str] | None:
         """
-        Return how many files a submission has, or `None` if the account cannot see
-        it.
+        Return the names of the files of a submission, or `None` if the account cannot
+        see it.
         """
 
         try:
             payload = self._get_json(
                 f'/api/v2/assets/{asset_uid}/data/',
-                {'query': json.dumps({'_uuid': uuid}), 'limit': 1},
+                {
+                    'query': json.dumps({'meta/rootUuid': f'uuid:{root_uuid}'}),
+                    'fields': json.dumps(ATTACHMENT_FIELDS),
+                    'limit': 1,
+                },
             )
         except ApiError as e:
             if e.status_code not in (403, 404):
@@ -146,11 +155,16 @@ class KpiClient(ApiClient):
         if not payload['results']:
             return None
         attachments = payload['results'][0].get('_attachments') or []
-        return sum(not attachment.get('is_deleted') for attachment in attachments)
+        return {
+            unicodedata.normalize('NFC', attachment['media_file_basename'])
+            for attachment in attachments
+            if not attachment.get('is_deleted')
+        }
 
     def get_submissions(self, asset_uid: str, ids: list[int]) -> list[dict]:
         """
-        Return the submissions of `ids` that still exist, sorted by id.
+        Return the submissions of `ids` that still exist, sorted by id, with what
+        `SUBMISSION_FIELDS` names.
         """
 
         submissions = []
@@ -159,6 +173,7 @@ class KpiClient(ApiClient):
                 f'/api/v2/assets/{asset_uid}/data/',
                 {
                     'query': json.dumps({'_id': {'$in': ids}}),
+                    'fields': json.dumps(SUBMISSION_FIELDS),
                     'sort': json.dumps({'_id': 1}),
                     'limit': len(ids),
                 },
@@ -293,10 +308,25 @@ class KpiClient(ApiClient):
         )
 
     def iterate_submission_summaries(
-        self, asset_uid: str
+        self, asset_uid: str, root_uuids: Collection[str] | None = None
     ) -> Iterator[SubmissionSummary]:
         """
-        Yield a summary of every submission, sorted by id.
+        Yield a summary of every submission, or only of the ones of `root_uuids` that
+        the project has.
+        """
+
+        if root_uuids is None:
+            yield from self._iterate_summaries(asset_uid, {})
+            return
+        for batch in batched(sorted(root_uuids), ROOT_UUIDS_PER_REQUEST):
+            query = {'meta/rootUuid': {'$in': [f'uuid:{uuid}' for uuid in batch]}}
+            yield from self._iterate_summaries(asset_uid, query)
+
+    def _iterate_summaries(
+        self, asset_uid: str, query: dict
+    ) -> Iterator[SubmissionSummary]:
+        """
+        Yield a summary of the submissions of `query`, sorted by id.
 
         Each page starts after the last id of the previous one. With an offset,
         submissions deleted in the meantime would shift the others, and some
@@ -312,7 +342,7 @@ class KpiClient(ApiClient):
                     'fields': json.dumps(
                         ['_id', '_uuid', 'meta/rootUuid', '_validation_status']
                     ),
-                    'query': json.dumps({'_id': {'$gt': last_id}}),
+                    'query': json.dumps({**query, '_id': {'$gt': last_id}}),
                     'sort': json.dumps({'_id': 1}),
                     'limit': PAGE_SIZE,
                 },

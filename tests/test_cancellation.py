@@ -91,7 +91,7 @@ def test_pull(bridge, server, transports, tmp_path):
     # The next one carries on
     result = _get_data(bridge.pull(ASSET_UID, False))
     assert (result['isCancelled'], result['downloadedCount']) == (False, 4)
-    assert server.count_requests('attachments') == 5
+    assert server.count_requests('/attachments/') == 5
 
 
 def test_pull_before_project_is_known(bridge, server, transports):

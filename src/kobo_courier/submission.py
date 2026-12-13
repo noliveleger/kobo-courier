@@ -65,6 +65,15 @@ class SubmissionXml:
         )
 
     @property
+    def deprecated_uuid(self) -> str | None:
+        """
+        The uuid of the version that this one replaced, for an edit.
+        """
+
+        uuid = get_child_text(self._root, 'meta', 'deprecatedID')
+        return uuid and uuid.removeprefix('uuid:')
+
+    @property
     def root_uuid(self) -> str | None:
         """
         The uuid before the first edit, or the current one if the XML does not tell.

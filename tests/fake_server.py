@@ -28,6 +28,8 @@ class FakeKpi:
         # Submissions that are listed, but whose XML is lost
         self.lost_ids = set()
         self.page_size = page_size
+        # Pages for which the server read the supplements of the whole project
+        self.supplement_reads = 0
         self.requests = []
         self.submissions = {}
         # `{root uuid: raw supplement}`
@@ -165,19 +167,21 @@ class FakeKpi:
         ]
         page = matches[: min(int(params['limit']), self.page_size)]
         if params['format'] == 'json':
-            return httpx.Response(
-                200,
-                json={
-                    'count': len(matches),
-                    'results': [
-                        {
-                            **metadata,
-                            '_supplementalDetails': self._get_details(metadata),
-                        }
-                        for metadata, _ in page
-                    ],
-                },
-            )
+            fields = json.loads(params['fields']) if 'fields' in params else None
+            # See `_get_submissions()` of the OpenRosa back end of KPI
+            has_details = fields is None or 'meta/rootUuid' in fields
+            self.supplement_reads += has_details
+            results = []
+            for metadata, _ in page:
+                result = {
+                    name: value
+                    for name, value in metadata.items()
+                    if fields is None or name in fields
+                }
+                if has_details:
+                    result['_supplementalDetails'] = self._get_details(metadata)
+                results.append(result)
+            return httpx.Response(200, json={'count': len(matches), 'results': results})
         results = ''.join(
             re.sub(r'^<\?xml[^>]*>', '', xml)
             for metadata, xml in page

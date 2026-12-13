@@ -104,10 +104,7 @@ def send_statuses(
         return
 
     # The ids are not the ones of the original project
-    summaries = {
-        summary.root_uuid: summary
-        for summary in kpi.iterate_submission_summaries(destination.asset_uid)
-    }
+    summaries = destination.get_summaries({entry.root_uuid for entry in entries})
     deliveries = store.get_status_deliveries(destination.key)
     unchanged_entries = []
     # `{status: [(submission, id in the project)]}`

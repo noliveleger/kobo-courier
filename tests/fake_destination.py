@@ -53,6 +53,10 @@ class FakeDestination:
         self.is_data_visible = True
         # Number of requests that sent something
         self.posts_count = 0
+        # Names of the files of each request
+        self.posted_files = []
+        # Lists of submissions that were asked for, with their query
+        self.queries = []
         # `{instanceID: {'xml': bytes, 'files': {name: content}}}`. An edited one also
         # has a `root_uuid` and the `old_uuids`
         self.submissions = {}
@@ -95,6 +99,7 @@ class FakeDestination:
         if path == '/api/v2/assets/':
             self.asset |= json.loads(request.content)
             return httpx.Response(201, json=self.asset)
+        self.asset['deployment__submission_count'] = len(self.submissions)
         if path == '/':
             if request.method == 'PATCH':
                 self.asset |= json.loads(request.content)
@@ -111,8 +116,17 @@ class FakeDestination:
         if path == '/data/' and '_id' in request.url.params['query']:
             return self._list_submissions(request.url.params)
         if path == '/data/':
-            uuid = json.loads(request.url.params['query'])['_uuid']
-            submission = self.submissions.get(f'uuid:{uuid}')
+            # See `get_attachment_names()`
+            query = json.loads(request.url.params['query'])
+            assert 'meta/rootUuid' not in json.loads(request.url.params['fields'])
+            submission = next(
+                (
+                    submission
+                    for instance_id, submission in self.submissions.items()
+                    if self._get_root_uuid(instance_id) == query['meta/rootUuid']
+                ),
+                None,
+            )
             attachments = [
                 {'media_file_basename': name, 'is_deleted': False}
                 for name in (submission or {'files': ()})['files']
@@ -231,7 +245,10 @@ class FakeDestination:
         return httpx.Response(200, json=feature)
 
     def _list_submissions(self, params):
-        last_id = json.loads(params['query'])['_id']['$gt']
+        query = json.loads(params['query'])
+        self.queries.append(query)
+        last_id = query['_id']['$gt']
+        root_uuids = query.get('meta/rootUuid', {}).get('$in')
         results = []
         for submission_id, instance_id in enumerate(self.submissions, start=101):
             status = self.statuses.get(instance_id)
@@ -243,7 +260,12 @@ class FakeDestination:
                     '_validation_status': {'uid': status} if status else {},
                 }
             )
-        results = [result for result in results if result['_id'] > last_id]
+        results = [
+            result
+            for result in results
+            if result['_id'] > last_id
+            and (root_uuids is None or result['meta/rootUuid'] in root_uuids)
+        ]
         return httpx.Response(200, json={'count': len(results), 'results': results})
 
     def _revise(self, supplement, data):
@@ -306,6 +328,7 @@ class FakeDestination:
         parts = _read_multipart(request)
         _, xml = parts.pop('xml_submission_file')
         files = {name: content for name, (_, content) in parts.items()}
+        self.posted_files.append(sorted(files))
         root = etree.fromstring(xml)
         assert root.get('id') == COPY_UID
         instance_id = root.findtext('{*}meta/{*}instanceID')

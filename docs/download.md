@@ -29,7 +29,9 @@ kobo-courier pull <project uid> --decrypt
 
 `pull` only downloads what is new or has changed, and carries on where it stopped
 if it was interrupted. That includes the transcripts, the translations and the
-qualitative analysis, even when the submission itself did not change.
+qualitative analysis, even when the submission itself did not change. A new validation
+status is saved without downloading anything else, and an edited submission keeps the
+files it had already: only the new ones are downloaded.
 
 If the server is slow or refuses to answer, see [Connections and server errors](connections.md).
 

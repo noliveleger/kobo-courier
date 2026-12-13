@@ -12,6 +12,7 @@ from kobo_courier.api.kpi import KpiClient
 from kobo_courier.constants import DEFAULT_THREADS
 from kobo_courier.exceptions import ApiError, AuthenticationError
 from kobo_courier.keys import KeyStore
+from kobo_courier.services.constants import PULL_BATCH_SIZE
 from kobo_courier.services.decrypt import MissingKeyError, decrypt_project
 from kobo_courier.services.pull import pull_project
 from kobo_courier.storage import ProjectStore
@@ -208,7 +209,7 @@ def test_old_folder_is_reorganized(server, store, tmp_path):
     server.requests.clear()
     report = _pull(server, new_store)
     assert (report.unchanged, report.new_versions) == (1, 0)
-    assert server.count_requests('attachments|content|versions/v') == 0
+    assert server.count_requests('/attachments/|content|versions/v') == 0
 
 
 @pytest.mark.skipif(sys.platform != 'win32', reason='the dot is enough elsewhere')
@@ -254,18 +255,24 @@ def test_pull_only_downloads_changes(server, store):
     server.page_size = 2
     report = _pull(server, store)
     assert (report.created, report.unchanged) == (5, 0)
+    # Only for the pages of the list, see `SUBMISSION_FIELDS`
+    assert server.supplement_reads == 3
 
     server.requests.clear()
     report = _pull(server, store)
     assert (report.created, report.updated, report.unchanged) == (0, 0, 5)
-    assert server.count_requests('attachments|versions/v1') == 0
+    assert server.count_requests('/attachments/|versions/v1') == 0
 
     # One is edited, one is validated, one is deleted
     server.add_submission(2, 'uuid-2b', _xml('uuid-2b', '<name>New</name>'))
     server.submissions[3][0]['_validation_status'] = {'uid': 'approved'}
     deleted_submission = server.submissions.pop(4)
     report = _pull(server, store)
-    assert (report.updated, report.unchanged, report.deleted) == (2, 2, 1)
+    assert (report.updated, report.statuses, report.unchanged) == (1, 1, 2)
+    assert report.deleted == 1
+    assert '1 new validation statuses' in str(report)
+    assert server.count_requests('/attachments/|format=xml') == 1
+    assert store.get_entries()[2].validation_status == 'approved'
     assert b'New' in (_get_dir(store, 2) / 'submission.xml').read_bytes()
     assert (_get_dir(store, 4) / 'submission.xml').exists()
 
@@ -377,7 +384,8 @@ def test_request_is_sent_again_only_once_after_server_crash(server):
 )
 @pytest.mark.parametrize('refused', ('list', 'file'))
 def test_pull_stops_when_firewall_blocks(server, store, failure, refused):
-    for submission_id in range(1, 201):
+    count = 2 * PULL_BATCH_SIZE
+    for submission_id in range(1, count + 1):
         uuid = f'uuid-{submission_id}'
         server.add_submission(submission_id, uuid, _xml(uuid), {'a.jpg': b'a'})
     pattern = {'list': r'/data/.*%24in.*', 'file': '/attachments/'}[refused]
@@ -396,13 +404,13 @@ def test_pull_stops_when_firewall_blocks(server, store, failure, refused):
     assert not report.is_complete
     assert 'is blocking us' in report.interruption
     assert 'Stopped before the end. The server is blocking us' in str(report)
-    assert report.created == len(store.get_entries()) < 200
+    assert report.created == len(store.get_entries()) < count
     # Only what was sent before the first answer
     assert blocked_count <= DEFAULT_THREADS
 
     server._handle = handle
     assert _pull(server, store).is_complete
-    assert len(store.get_entries()) == 200
+    assert len(store.get_entries()) == count
     assert not any(entry.missing_files for entry in store.get_entries())
 
 

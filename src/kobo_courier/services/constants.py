@@ -5,7 +5,8 @@ SERVER_FAILURE_STATUS_CODES = frozenset({500, 502, 504})
 MAX_FAILURES = 10
 FAILURES_WINDOW_SIZE = 100
 
-PULL_BATCH_SIZE = 50
+# Submissions asked for in each request
+PULL_BATCH_SIZE = 200
 # The server does not give this file or cannot read it. Any other error means that it
 # is unavailable, so the pull has to stop
 FILE_ERROR_STATUS_CODES = SERVER_FAILURE_STATUS_CODES | {400, 403, 404, 410}
@@ -40,6 +41,13 @@ EDITED_REFUSED_MESSAGE = (
 EDITED_TWICE_MESSAGE = (
     'edited here and in the project since it was sent. The project keeps its own '
     'data, choose which one is right'
+)
+EDITED_HIDDEN_MESSAGE = (
+    f'{EDITED_MESSAGE}: your account cannot see the submissions of the project'
+)
+OTHER_VERSION_MESSAGE = (
+    'the project already has another version of this submission, which was not sent '
+    'from here. It keeps its own data, choose which one is right'
 )
 EDITED_DELETED_MESSAGE = (
     'edited since it was sent, but the project does not have it anymore'

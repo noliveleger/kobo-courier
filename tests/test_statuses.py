@@ -164,7 +164,12 @@ def test_submission_that_is_not_sent_has_no_status(
     _set_status(server, 1, APPROVED)
     _set_status(server, 2, APPROVED)
     _pull(server, store, key_store)
-    destination_server.submissions['uuid:uuid-1'] = {'xml': b'other', 'files': {}}
+    # Another version of it, which did not come from here
+    destination_server.submissions['uuid:theirs'] = {
+        'xml': b'other',
+        'files': {},
+        'root_uuid': 'uuid:uuid-1',
+    }
     report = _send_to_copy(store, key_store, destination_server)
     assert report.failed.keys() == {'uuid-1'}
     assert destination_server.statuses == {'uuid:uuid-2': APPROVED}

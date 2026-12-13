@@ -18,6 +18,17 @@ SAFE_METHODS = frozenset({'GET', 'HEAD'})
 
 # The server lowers it when its own limit is lower
 PAGE_SIZE = 1000
+# The uuids go in the URL, which proxies limit to about 8 KB
+ROOT_UUIDS_PER_REQUEST = 100
+# Without `meta/rootUuid`: with it, the server reads the transcripts, the
+# translations and the analysis of every submission of the project for each page
+ATTACHMENT_FIELDS = ('_id', '_uuid', '_attachments')
+SUBMISSION_FIELDS = (
+    *ATTACHMENT_FIELDS,
+    '_submission_time',
+    '_submitted_by',
+    '_validation_status',
+)
 # In seconds
 IMPORT_POLLING_DELAY = 1
 IMPORT_TIMEOUT = 300

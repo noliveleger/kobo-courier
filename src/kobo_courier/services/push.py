@@ -1,4 +1,5 @@
 import threading
+import unicodedata
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -7,7 +8,7 @@ from typing import NamedTuple
 
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 
-from kobo_courier.access import can_edit_submissions
+from kobo_courier.access import can_edit_submissions, can_view_submissions
 from kobo_courier.api.kpi import KpiClient
 from kobo_courier.constants import DEFAULT_THREADS, SUBMISSION_FILENAME
 from kobo_courier.crypto import (
@@ -38,6 +39,7 @@ from kobo_courier.services.constants import (
     DROPPED_FILES_MESSAGE,
     EDITED_DELETED_MESSAGE,
     EDITED_ENCRYPTED_MESSAGE,
+    EDITED_HIDDEN_MESSAGE,
     EDITED_MESSAGE,
     EDITED_REFUSED_MESSAGE,
     EDITED_TWICE_MESSAGE,
@@ -49,6 +51,7 @@ from kobo_courier.services.constants import (
     MISSING_PROJECT_FILES_MESSAGE,
     NO_VERSION_MESSAGE,
     NOT_ALL_FILES_MESSAGE,
+    OTHER_VERSION_MESSAGE,
     PAIRED_DATA_MESSAGE,
     REPLACED_STATUS_CODES,
     SERVER_FAILURE_STATUS_CODES,
@@ -407,7 +410,9 @@ def push_project(
 
     When the project is a copy, it first gets the versions of the form that it
     does not have, oldest first. The submissions that were edited since they were
-    sent replace the previous ones, unless they were edited there too. Each submission
+    sent replace the previous ones, unless they were edited there too. When the project
+    got some from another computer or another tool, it is read to recognize them, see
+    `_match_project()`. Each submission
     is sent as late as possible, but while the server still accepts its files, see
     `_get_version_to_wait_for()`.
 
@@ -457,12 +462,13 @@ def push_project(
     # If the server always fails on some of them, the others must not wait behind
     failures = store.get_failures(destination.key)
     pending_entries.sort(key=lambda entry: entry.id in failures)
-    edited_entries = [entry for entry in pending_entries if entry.id in deliveries]
-    replaced_uuids = _get_replaced_uuids(
-        store, destination, edited_entries, bool(public_key), report
+    replaced_uuids, existing_ids = _match_project(
+        store, destination, pending_entries, deliveries, bool(public_key), report
     )
     for entry in pending_entries:
-        if entry.id in deliveries and entry.id not in replaced_uuids:
+        if entry.folder in report.failed or (
+            entry.id in deliveries and entry.id not in replaced_uuids
+        ):
             continue
         version_uid = _get_version_to_wait_for(
             store, destination, entry, missing_versions, bool(public_key)
@@ -473,6 +479,16 @@ def push_project(
     counter = FailureCounter()
 
     def _send_entry(entry: SubmissionEntry) -> None:
+        if entry.id in existing_ids and sender.has_files(
+            entry.root_uuid, _get_file_names(store, entry)
+        ):
+            # Sent from elsewhere. Otherwise, the server adds the files it lacks
+            sender.add_unchanged()
+            if not entry.missing_files:
+                store.add_delivery(destination.key, entry, entry.uuid)
+            available_ids.add(entry.id)
+            counter.add(False)
+            return
         submission = _get_outgoing_submission(store, entry, sender)
         if replaced_uuid := replaced_uuids.get(entry.id):
             # Before the request: its answer may never come
@@ -588,6 +604,10 @@ class _Sender:
         self._public_key = load_public_key(public_key) if public_key else None
         self._store = store
 
+    def add_unchanged(self) -> None:
+        with self._lock:
+            self.report.unchanged += 1
+
     def check_confidentiality(self, has_encrypted_submissions: bool) -> None:
         if (
             has_encrypted_submissions
@@ -625,6 +645,24 @@ class _Sender:
                 self.report.unchanged += 1
         return None if submission.missing_files else uuid
 
+    def has_files(self, root_uuid: str, names: set[str]) -> bool:
+        """
+        Tell whether the project has all these files for a submission.
+        """
+
+        if not names:
+            return True
+        destination = self._destination
+        try:
+            current_names = destination.kpi.get_attachment_names(
+                destination.asset_uid, root_uuid
+            )
+        except ApiError as e:
+            if e.status_code not in SERVER_FAILURE_STATUS_CODES:
+                raise
+            return False
+        return current_names is not None and names <= current_names
+
     def _check_files(
         self, submission: OutgoingSubmission, instance_id: str, count: int
     ) -> None:
@@ -634,12 +672,12 @@ class _Sender:
         """
 
         destination = self._destination
-        current_count = destination.kpi.get_attachments_count(
+        current_names = destination.kpi.get_attachment_names(
             destination.asset_uid, instance_id.removeprefix('uuid:')
         )
-        if current_count is None:
+        if current_names is None:
             self.report.warn(UNCHECKED_FILES_MESSAGE, submission.name)
-        elif current_count < count:
+        elif len(current_names) < count:
             raise SubmissionError(NOT_ALL_FILES_MESSAGE)
 
     def _fix_versions(self, xml: SubmissionXml, name: str) -> str:
@@ -723,10 +761,20 @@ class _Sender:
             )
             if dropped_files:
                 self._warn_about_files(DROPPED_FILES_MESSAGE, submission, dropped_files)
+            if submission.replaced_uuid:
+                # The edit keeps the ones that the project has
+                current_names = destination.kpi.get_attachment_names(
+                    destination.asset_uid, submission.root_uuid
+                )
+                paths = {
+                    name: path
+                    for name, path in paths.items()
+                    if unicodedata.normalize('NFC', name) not in (current_names or ())
+                }
             return destination.openrosa.submit(bytes(xml), paths), submission.uuid
         except ApiError as e:
             if submission.replaced_uuid and e.status_code in REPLACED_STATUS_CODES:
-                # Since `_get_replaced_uuids()`
+                # Since `_match_project()`
                 raise SubmissionError(EDITED_TWICE_MESSAGE) from e
             if e.status_code == 409:
                 raise SubmissionError(
@@ -848,57 +896,116 @@ def _get_outgoing_submission(
     )
 
 
-def _get_replaced_uuids(
+def _get_file_names(store: ProjectStore, entry: SubmissionEntry) -> set[str]:
+    """
+    Return the names of the files that the project gets with a submission.
+    """
+
+    names = entry.files.values()
+    if entry.is_encrypted:
+        path = store.get_submission_dir(entry) / SUBMISSION_FILENAME
+        names = Envelope.from_xml(path.read_bytes()).get_decrypted_filenames().values()
+    return {unicodedata.normalize('NFC', name) for name in names}
+
+
+def _get_previous_uuid(store: ProjectStore, entry: SubmissionEntry) -> str | None:
+    """
+    Return the uuid of the version that a submission replaced, if it was edited.
+    """
+
+    if entry.is_decrypted:
+        directory = store.get_decrypted_dir(entry)
+    elif entry.is_encrypted:
+        return None
+    else:
+        directory = store.get_submission_dir(entry)
+    try:
+        xml = SubmissionXml((directory / SUBMISSION_FILENAME).read_bytes())
+    except (OSError, SubmissionError):
+        return None
+    return xml.deprecated_uuid
+
+
+def _match_project(
     store: ProjectStore,
     destination: Destination,
     entries: list[SubmissionEntry],
+    deliveries: dict[int, str],
     is_encrypted: bool,
     report: PushReport,
-) -> dict[int, str]:
+) -> tuple[dict[int, str], set[int]]:
     """
-    Return `{submission id: uuid in the project}` for the submissions of `entries` that
-    can replace the ones sent before. What prevents the others is in the report.
+    Compare the submissions of `entries` with what the project has. Return
+    `{submission id: uuid in the project}` of the ones that replace a previous
+    version there, and the ids of the ones that it may have already, from another
+    computer or another tool. What prevents the others is in the report.
+
+    The project is only read if it matters: some submissions were edited since they
+    were sent, or it holds more than what was sent from here.
     """
 
-    if not entries:
-        return {}
-    refusal = None
+    edited_entries = [entry for entry in entries if entry.id in deliveries]
+    unknown_entries = [entry for entry in entries if entry.id not in deliveries]
     if is_encrypted:
-        refusal = EDITED_ENCRYPTED_MESSAGE
-    elif not can_edit_submissions(destination.asset, destination.kpi.get_username()):
-        refusal = EDITED_REFUSED_MESSAGE
-    if refusal:
-        report.failed.update((entry.folder, refusal) for entry in entries)
-        return {}
-
-    current_uuids = {
-        summary.root_uuid: summary.uuid
-        for summary in destination.kpi.iterate_submission_summaries(
-            destination.asset_uid
+        # The server recognizes the submissions it has, even encrypted another time
+        report.failed.update(
+            (e.folder, EDITED_ENCRYPTED_MESSAGE) for e in edited_entries
         )
+        return {}, set()
+
+    username = destination.kpi.get_username()
+    can_edit = can_edit_submissions(destination.asset, username)
+    if not can_edit:
+        report.failed.update((e.folder, EDITED_REFUSED_MESSAGE) for e in edited_entries)
+        edited_entries = []
+    count = destination.asset.get('deployment__submission_count')
+    may_have_others = count is None or count > len(deliveries)
+    if not (edited_entries or unknown_entries and may_have_others):
+        return {}, set()
+    if not can_view_submissions(destination.asset, username):
+        report.failed.update((e.folder, EDITED_HIDDEN_MESSAGE) for e in edited_entries)
+        return {}, set()
+
+    if unknown_entries and not may_have_others:
+        unknown_entries = []
+    current_uuids = {
+        root_uuid: summary.uuid
+        for root_uuid, summary in destination.get_summaries(
+            {entry.root_uuid for entry in edited_entries + unknown_entries}
+        ).items()
     }
-    deliveries = store.get_deliveries(destination.key)
     edits = store.get_edits(destination.key)
-    replaced_uuids = {}
-    for entry in entries:
+    replaced_uuids, existing_ids = {}, set()
+    for entry in edited_entries + unknown_entries:
+        is_known = entry.id in deliveries
         current_uuid = current_uuids.get(entry.root_uuid)
         edit_uuid, edit_replaced_uuid = edits.get(entry.id, (None, None))
         if current_uuid is None:
-            report.failed[entry.folder] = EDITED_DELETED_MESSAGE
+            if is_known:
+                report.failed[entry.folder] = EDITED_DELETED_MESSAGE
         elif current_uuid == entry.uuid == edit_uuid:
             # The last attempt was interrupted. Files may be missing, and the server
             # only adds them if the XML is the same
             replaced_uuids[entry.id] = edit_replaced_uuid
-        elif current_uuid == entry.uuid:
-            # Another tool sent it
+        elif current_uuid == entry.uuid and is_known:
+            # Another tool sent the same version
             store.add_delivery(destination.key, entry, entry.uuid)
             report.unchanged += 1
-        elif current_uuid in (entry.root_uuid, deliveries[entry.id], edit_uuid):
+        elif current_uuid == entry.uuid:
+            existing_ids.add(entry.id)
+        elif current_uuid in (entry.root_uuid, deliveries.get(entry.id), edit_uuid) or (
+            not is_known and current_uuid == _get_previous_uuid(store, entry)
+        ):
             # Nobody edited it there. The first time, it got its root uuid
-            replaced_uuids[entry.id] = current_uuid
+            if can_edit:
+                replaced_uuids[entry.id] = current_uuid
+            else:
+                report.failed[entry.folder] = EDITED_REFUSED_MESSAGE
         else:
-            report.failed[entry.folder] = EDITED_TWICE_MESSAGE
-    return replaced_uuids
+            report.failed[entry.folder] = (
+                EDITED_TWICE_MESSAGE if is_known else OTHER_VERSION_MESSAGE
+            )
+    return replaced_uuids, existing_ids
 
 
 def _get_version_to_wait_for(

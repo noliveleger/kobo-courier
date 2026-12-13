@@ -1,5 +1,9 @@
+import math
+from collections.abc import Collection
+
 from kobo_courier.access import get_push_refusal
-from kobo_courier.api.kpi import KpiClient
+from kobo_courier.api.constants import PAGE_SIZE, ROOT_UUIDS_PER_REQUEST
+from kobo_courier.api.kpi import KpiClient, SubmissionSummary
 from kobo_courier.api.openrosa import OpenRosaClient
 from kobo_courier.crypto import load_public_key, normalize_public_key
 from kobo_courier.exceptions import CourierError
@@ -83,6 +87,27 @@ class Destination:
         # Fail before anything is sent
         load_public_key(public_key)
         return public_key
+
+    def get_summaries(
+        self, root_uuids: Collection[str]
+    ) -> dict[str, SubmissionSummary]:
+        """
+        Return the summaries of the submissions of `root_uuids` that the project has,
+        by root uuid. They are asked for, unless reading the whole list takes fewer
+        requests.
+        """
+
+        if not root_uuids:
+            return {}
+        count = self.asset.get('deployment__submission_count')
+        requests_count = math.ceil(len(root_uuids) / ROOT_UUIDS_PER_REQUEST)
+        if count is not None and math.ceil(count / PAGE_SIZE) <= requests_count:
+            summaries = self.kpi.iterate_submission_summaries(self.asset_uid)
+        else:
+            summaries = self.kpi.iterate_submission_summaries(
+                self.asset_uid, root_uuids
+            )
+        return {s.root_uuid: s for s in summaries if s.root_uuid in root_uuids}
 
     def get_version_uids(self) -> list[str]:
         """

@@ -16,7 +16,10 @@ kobo-courier push <project uid> --target-asset-uid <other project uid> --to-acco
 
 What the target project already has is left out. To carry on after an interruption, or
 to update a copy, give its uid to `--target-asset-uid`: without it, each `push` of a
-downloaded project creates another one. Its report lists everything that did not go well.
+downloaded project creates another one. What was sent is remembered in the storage
+folder. From another computer, or after another tool such as kobo-transfer, the project
+is read instead: the submissions it has already are recognized, and only what it lacks
+is sent. Its report lists everything that did not go well.
 The errors are also in a CSV file, with the `rootUuid` of each submission.
 
 - **Versions.** Each submission is sent with the version of the form that it was
@@ -25,10 +28,10 @@ The errors are also in a CSV file, with the `rootUuid` of each submission.
   it does not say which one it is. `--optional-version` accepts the latter, with the
   current version: the files of the questions that this version does not have are lost.
 - **Submissions edited since they were sent.** `pull` then `push` again to the same
-  project: the new data replaces the previous one there, as an edit. If somebody edited
-  the submission in that project too, nothing is sent, theirs is kept and the report says
-  so. Your account needs the right to edit its submissions. The submissions of an
-  encrypted project cannot be edited.
+  project: the new data replaces the previous one there, as an edit, without the files
+  that it has already. If somebody edited the submission in that project too, nothing
+  is sent, theirs is kept and the report says so. Your account needs the right to edit
+  its submissions. The submissions of an encrypted project cannot be edited.
 - **Submissions edited before they are sent.** Their history cannot be sent. They arrive
   as new ones, with their original uuid. If the form changed between the collection and
   the last edit, the server only remembers the version they were collected with. It

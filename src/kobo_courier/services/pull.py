@@ -1,7 +1,9 @@
+import os
+import shutil
 import threading
-from collections.abc import Callable, Container, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import closing
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import batched, chain
 from pathlib import Path
 
@@ -33,6 +35,8 @@ from kobo_courier.xml import ensure_xml_declaration
 class PullReport:
     created: int = 0
     updated: int = 0
+    # Only their validation status changed, so nothing was downloaded
+    statuses: int = 0
     unchanged: int = 0
     deleted: int = 0
     # Versions of the form that were deployed since the last pull
@@ -57,6 +61,7 @@ class PullReport:
             f'{self.created} new submissions downloaded',
             f'{self.updated} submissions downloaded again',
             f'{self.unchanged} submissions already up to date',
+            *([f'{self.statuses} new validation statuses'] if self.statuses else []),
             f'{self.deleted} submissions deleted from the server since the last pull',
         ]
         if self.new_versions:
@@ -147,15 +152,24 @@ def pull_project(
 
     entries = {entry.id: entry for entry in store.get_entries()}
     summaries = list(client.iterate_submission_summaries(store.asset_uid))
-    pending_summaries = [
-        summary
-        for summary in summaries
-        if refresh
-        or (entry := entries.get(summary.id)) is None
-        or entry.summary != summary
-        or entry.missing_files
-        or entry.is_deleted
-    ]
+    pending_summaries, new_statuses = [], []
+    for summary in summaries:
+        entry = entries.get(summary.id)
+        if (
+            refresh
+            or entry is None
+            or entry.missing_files
+            or entry.is_deleted
+            or replace(entry.summary, validation_status=summary.validation_status)
+            != summary
+        ):
+            pending_summaries.append(summary)
+        elif entry.validation_status != summary.validation_status:
+            # The rest of the submission is the same
+            new_statuses.append(
+                replace(entry, validation_status=summary.validation_status)
+            )
+    store.update_statuses(new_statuses)
     digests = store.get_supplement_digests()
     new_digests = {
         summary.id: summary.supplement_digest
@@ -168,7 +182,9 @@ def pull_project(
         new_digests = {}
 
     report = PullReport(
-        unchanged=len(summaries) - len(pending_summaries), new_versions=new_versions
+        unchanged=len(summaries) - len(pending_summaries) - len(new_statuses),
+        statuses=len(new_statuses),
+        new_versions=new_versions,
     )
     # If the server always fails on some of them, the others must not wait behind
     pending_summaries.sort(
@@ -182,7 +198,7 @@ def pull_project(
             store,
             pending_summaries,
             new_digests,
-            entries.keys(),
+            entries,
             report,
             on_progress,
             threads,
@@ -220,10 +236,10 @@ def _get_submissions(
     summaries: Iterable[SubmissionSummary],
     report: PullReport,
     counter: FailureCounter,
-) -> list[tuple[dict, bytes | None]]:
+) -> list[tuple[SubmissionSummary, dict, bytes | None]]:
     """
-    Return the submissions of `summaries` with their XML, if the server has it, in the
-    same order.
+    Return the submissions of `summaries` with their summary and their XML, if the
+    server has it, in the same order.
     """
 
     try:
@@ -245,20 +261,21 @@ def _get_submissions(
         return []
     submissions_by_id = {submission['_id']: submission for submission in submissions}
     return [
-        (submissions_by_id[summary.id], xml_by_id.get(summary.id))
+        (summary, submissions_by_id[summary.id], xml_by_id.get(summary.id))
         for summary in summaries
         if summary.id in submissions_by_id
     ]
 
 
 def _iterate_available(
-    submissions: Iterable[tuple[dict, bytes | None]], report: PullReport
-) -> Iterator[tuple[dict, bytes]]:
-    for submission, xml in submissions:
+    submissions: Iterable[tuple[SubmissionSummary, dict, bytes | None]],
+    report: PullReport,
+) -> Iterator[tuple[SubmissionSummary, dict, bytes]]:
+    for summary, submission, xml in submissions:
         if xml is None:
             report.unavailable.append(f'{submission["_uuid"]} (id {submission["_id"]})')
         else:
-            yield submission, xml
+            yield summary, submission, xml
 
 
 def _pull_data(
@@ -266,7 +283,7 @@ def _pull_data(
     store: ProjectStore,
     summaries: list[SubmissionSummary],
     digests: dict[int, str],
-    known_ids: Container[int],
+    previous_entries: dict[int, SubmissionEntry],
     report: PullReport,
     on_progress: Callable[[int, int], None] | None,
     threads: int,
@@ -281,12 +298,16 @@ def _pull_data(
     if on_progress:
         on_progress(0, total)
 
-    def _save_submission(submission: tuple[dict, bytes]) -> None:
-        entry, has_failed = _pull_submission(client, store, *submission)
+    def _save_submission(submission: tuple[SubmissionSummary, dict, bytes]) -> None:
+        summary, data, xml = submission
+        previous_entry = previous_entries.get(summary.id)
+        entry, has_failed = _pull_submission(
+            client, store, summary, data, xml, previous_entry
+        )
         with lock:
             if entry.missing_files or entry.deleted_files:
                 report.incomplete.append(entry)
-            if entry.id in known_ids:
+            if previous_entry:
                 report.updated += 1
             else:
                 report.created += 1
@@ -400,14 +421,31 @@ def _pull_project_files(
 
 
 def _pull_submission(
-    client: KpiClient, store: ProjectStore, submission: dict, xml: bytes
+    client: KpiClient,
+    store: ProjectStore,
+    listed_summary: SubmissionSummary,
+    submission: dict,
+    xml: bytes,
+    previous_entry: SubmissionEntry | None,
 ) -> tuple[SubmissionEntry, bool]:
     """
     Save a submission with its attachments, and return its new state and whether the
     server failed on one of them.
+
+    The files of its previous version are kept rather than downloaded again. The
+    server refuses a file with the same name as another one of the submission but
+    with another content, see `save_attachments()` in KPI.
     """
 
-    summary = get_summary(submission)
+    # It may have changed since it was listed, but not its root uuid
+    summary = replace(get_summary(submission), root_uuid=listed_summary.root_uuid)
+    previous_paths = {}
+    if previous_entry:
+        directory = store.get_submission_dir(previous_entry)
+        previous_paths = {
+            name: directory / local_name
+            for local_name, name in previous_entry.files.items()
+        }
     attachments = submission.get('_attachments') or []
     available_attachments = [a for a in attachments if not a.get('is_deleted')]
     filenames = get_attachment_filenames(available_attachments)
@@ -420,6 +458,10 @@ def _pull_submission(
         for attachment in available_attachments:
             filename = filenames[attachment['uid']]
             path = staging_dir / filename
+            previous_path = previous_paths.get(attachment['media_file_basename'])
+            if previous_path and _copy_file(previous_path, path):
+                files[filename] = attachment['media_file_basename']
+                continue
             try:
                 client.download_attachment(
                     store.asset_uid, summary.id, attachment['uid'], path
@@ -451,6 +493,24 @@ def _pull_submission(
             )
             store.save_submission(entry, staging_dir)
     return entry, has_failed
+
+
+def _copy_file(source: Path, destination: Path) -> bool:
+    """
+    Put a file at `destination` without changing `source`, if it exists.
+    """
+
+    try:
+        # Same disk, see `ProjectStore.staging_dir()`
+        os.link(source, destination)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        try:
+            shutil.copyfile(source, destination)
+        except OSError:
+            return False
+    return True
 
 
 def _pull_supplement(

@@ -540,6 +540,17 @@ class ProjectStore:
             with self._staging_lock, suppress(OSError):
                 self._staging_path.rmdir()
 
+    def update_statuses(self, entries: Iterable[SubmissionEntry]) -> None:
+        """
+        Save the validation status of these submissions, and nothing else.
+        """
+
+        with self._connect() as connection:
+            connection.executemany(
+                'UPDATE submissions SET validation_status = ? WHERE id = ?',
+                [(entry.validation_status, entry.id) for entry in entries],
+            )
+
     def update_entry(self, entry: SubmissionEntry) -> None:
         values = asdict(entry)
         for name in JSON_COLUMNS:

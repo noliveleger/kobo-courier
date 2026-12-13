@@ -7,6 +7,10 @@ def can_edit_submissions(project: dict, username: str) -> bool:
     return _is_allowed(project, username, 'change_submissions')
 
 
+def can_view_submissions(project: dict, username: str) -> bool:
+    return _is_allowed(project, username, 'view_submissions')
+
+
 def can_validate_submissions(project: dict, username: str) -> bool:
     # It has to see them too, to find the ones to change
     return _is_allowed(project, username, 'validate_submissions') and _is_allowed(

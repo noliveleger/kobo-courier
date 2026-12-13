@@ -69,12 +69,16 @@ def store(tmp_path):
 def test_conflict_is_reported(server, store, key_store, destination_server):
     server.add_submission(1, 'uuid-1', _xml('uuid-1', 'v3'))
     server.add_submission(2, 'uuid-2', _xml('uuid-2', 'v3'))
-    destination_server.submissions['uuid:uuid-1'] = {'xml': b'other', 'files': {}}
+    destination_server.submissions['uuid:theirs'] = {
+        'xml': b'other',
+        'files': {},
+        'root_uuid': 'uuid:uuid-1',
+    }
     _pull(server, store, key_store)
 
     report = _send_to_copy(store, key_store, destination_server)
     assert (report.sent, report.is_complete) == (1, False)
-    assert 'with other data' in report.failed['uuid-1']
+    assert 'another version of this submission' in report.failed['uuid-1']
     # It can be sent again once the conflict is solved
     assert [e.id for e in get_pending_entries(store, _get_key())] == [1]
 
@@ -213,6 +217,101 @@ def test_edit_of_submission_edited_before_first_transfer(
     report = _send(store, key_store, destination_server)
     assert (report.updated, report.is_complete) == (1, True)
     assert list(destination_server.submissions) == ['uuid:edit-2']
+
+
+def test_edit_only_sends_new_files(server, store, key_store, destination_server):
+    server.versions = {'v1': _form('photo_a', 'photo_b')}
+    xml = _xml('uuid-1', 'v1', photo_a='a.jpg')
+    server.add_submission(1, 'uuid-1', xml, {'a.jpg': b'a'})
+    _pull(server, store, key_store)
+    _send_to_copy(store, key_store, destination_server)
+
+    xml = _xml('edit-1', 'v1', photo_a='a.jpg', photo_b='b.jpg').replace(
+        '</instanceID>',
+        '</instanceID><rootUuid>uuid:uuid-1</rootUuid>'
+        '<deprecatedID>uuid:uuid-1</deprecatedID>',
+    )
+    files = {'a.jpg': b'a', 'b.jpg': b'b'}
+    server.add_submission(1, 'edit-1', xml, files, **{'meta/rootUuid': 'uuid:uuid-1'})
+    server.requests.clear()
+    _pull(server, store, key_store)
+    # The photo that was there already is not downloaded again
+    assert server.count_requests('/attachments/') == 1
+
+    report = _send(store, key_store, destination_server)
+    assert (report.updated, report.is_complete) == (1, True)
+    assert destination_server.posted_files[-1] == ['b.jpg']
+    assert destination_server.submissions['uuid:edit-1']['files'] == files
+
+
+def test_project_filled_from_elsewhere(
+    server, store, key_store, destination_server, tmp_path
+):
+    """
+    Another computer, or another tool, sent the submissions before.
+    """
+
+    server.add_submission(
+        1, 'uuid-1', _xml('uuid-1', 'v3', photo_c='c.jpg'), {'c.jpg': b'c'}
+    )
+    server.add_submission(2, 'uuid-2', _xml('uuid-2', 'v3'))
+    server.add_submission(3, 'uuid-3', _xml('uuid-3', 'v3'))
+    _pull(server, store, key_store)
+    _send_to_copy(store, key_store, destination_server)
+    sent = destination_server.submissions
+    # Another computer, whose upload was interrupted
+    sent['uuid:uuid-1']['files'] = {}
+    # Another tool, which wrote another XML
+    sent['uuid:uuid-2']['xml'] = b'<other/>'
+    del sent['uuid:uuid-3']
+
+    other_store = ProjectStore(tmp_path / 'other', FakeKpi.url, ASSET_UID)
+    _pull(server, other_store, key_store)
+    posts_count = destination_server.posts_count
+    report = _send(other_store, key_store, destination_server)
+    assert (report.sent, report.unchanged, report.is_complete) == (2, 1, True)
+    assert destination_server.posts_count == posts_count + 2
+    assert sent['uuid:uuid-1']['files'] == {'c.jpg': b'c'}
+    assert get_pending_entries(other_store, _get_key()) == []
+
+    # It knows them now, and sends what changes
+    _edit_submission(server, 'edit-2', 'Ada', submission_id=2)
+    _pull(server, other_store, key_store)
+    report = _send(other_store, key_store, destination_server)
+    assert (report.updated, report.is_complete) == (1, True)
+    assert _get_sent(destination_server, 'edit-2').findtext('name') == 'Ada'
+
+
+def test_older_version_from_elsewhere_is_replaced(
+    server, store, key_store, destination_server
+):
+    _add_submissions(server, 1)
+    _edit_submission(server, 'edit-1', 'Ada')
+    # Another tool sent this version, then the submission was edited again
+    destination_server.deploy(_form('photo_c'))
+    destination_server.submissions['uuid:edit-1'] = {
+        'xml': b'<other/>',
+        'files': {},
+        'root_uuid': 'uuid:uuid-1',
+    }
+    _edit_submission(server, 'edit-2', 'Eve')
+    _pull(server, store, key_store)
+
+    report = _send(store, key_store, destination_server)
+    assert (report.updated, report.is_complete) == (1, True)
+    assert list(destination_server.submissions) == ['uuid:edit-2']
+
+
+def test_few_submissions_are_asked_for(destination_server):
+    destination_server.deploy(_form('photo_a'))
+    with _connect(destination_server) as destination:
+        destination.asset['deployment__submission_count'] = 5000
+        assert destination.get_summaries({'a', 'b'}) == {}
+        destination.asset['deployment__submission_count'] = 50
+        assert destination.get_summaries({'a', 'b'}) == {}
+    first_query, second_query = destination_server.queries
+    assert first_query['meta/rootUuid'] == {'$in': ['uuid:a', 'uuid:b']}
+    assert 'meta/rootUuid' not in second_query
 
 
 def test_edit_is_not_sent_over_another_one(
@@ -860,19 +959,16 @@ def _deploy_and_send(store, key_store, destination_server, form):
     return _send(store, key_store, destination_server)
 
 
-def _edit_submission(server, uuid, name):
-    """
-    Edit the first submission.
-    """
-
-    metadata, _ = server.submissions[1]
+def _edit_submission(server, uuid, name, submission_id=1):
+    metadata, _ = server.submissions[submission_id]
+    root_uuid = metadata['meta/rootUuid']
     meta = (
-        f'<instanceID>uuid:{uuid}</instanceID><rootUuid>uuid:uuid-1</rootUuid>'
+        f'<instanceID>uuid:{uuid}</instanceID><rootUuid>{root_uuid}</rootUuid>'
         f'<deprecatedID>uuid:{metadata["_uuid"]}</deprecatedID>'
     )
     xml = _xml(uuid, 'v3').replace('Zoé', name)
     xml = xml.replace(f'<instanceID>uuid:{uuid}</instanceID>', meta)
-    server.add_submission(1, uuid, xml, **{'meta/rootUuid': 'uuid:uuid-1'})
+    server.add_submission(submission_id, uuid, xml, **{'meta/rootUuid': root_uuid})
 
 
 def _fail_after_first_request(destination_server, status_code):
