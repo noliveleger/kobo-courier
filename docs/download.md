@@ -1,3 +1,5 @@
+[← Index](README.md)
+
 # Downloading submissions
 
 `kobo-courier help` explains where to start with the commands, and `kobo-courier help pull`
@@ -30,3 +32,7 @@ if it was interrupted. That includes the transcripts, the translations and the
 qualitative analysis, even when the submission itself did not change.
 
 If the server is slow or refuses to answer, see [Connections and server errors](connections.md).
+
+---
+
+← Previous: [Installation](installation.md) | [Index](README.md) | Next: [Encrypted projects](encryption.md) →

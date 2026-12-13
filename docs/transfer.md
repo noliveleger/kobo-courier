@@ -1,3 +1,5 @@
+[← Index](README.md)
+
 # Sending submissions
 
 ```shell
@@ -57,3 +59,7 @@ The errors are also in a CSV file, with the `rootUuid` of each submission.
   - Your account needs the right to edit the submissions of the other project. Encrypted
     projects cannot receive any of this.
 - **Dates** are kept. The submissions belong to the account that sends them.
+
+---
+
+← Previous: [Encrypted projects](encryption.md) | [Index](README.md) | Next: [Connections and server errors](connections.md) →

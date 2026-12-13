@@ -1,3 +1,5 @@
+[← Index](README.md)
+
 # Encrypted projects
 
 ```shell
@@ -40,3 +42,7 @@ Two bugs of Enketo are worked around:
   repaired.
 - Before kobotoolbox/enketo#1422 (August 2025), the signature of submissions with
   accents was computed in another way. It is recognized.
+
+---
+
+← Previous: [Downloading submissions](download.md) | [Index](README.md) | Next: [Sending submissions](transfer.md) →

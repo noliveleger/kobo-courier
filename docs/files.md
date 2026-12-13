@@ -1,3 +1,5 @@
+[← Index](README.md)
+
 # Files
 
 Everything goes to `storage` in the current folder, unless `--storage` or
@@ -19,3 +21,7 @@ storage/<server>/<project uid>/
 
 The folder of a submission holds nothing but `submission.xml` and its attachments,
 like in the ZIP file that Enketo exports.
+
+---
+
+← Previous: [Connections and server errors](connections.md) | [Index](README.md) | Next: [Development](development.md) →

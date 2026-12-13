@@ -1,3 +1,5 @@
+[← Index](README.md)
+
 # Installation
 
 Python 3.12 or later is required. `pip` does not create the virtual environment, so
@@ -22,3 +24,7 @@ npm run build
 ```
 
 To work on the page, see [Development](development.md).
+
+---
+
+[Index](README.md) | Next: [Downloading submissions](download.md) →

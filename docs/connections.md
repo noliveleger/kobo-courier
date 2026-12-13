@@ -1,3 +1,5 @@
+[← Index](README.md)
+
 # Connections and server errors
 
 Four HTTP connections at most are open at the same time. Each server has its own
@@ -20,3 +22,7 @@ command carries on from there (for `push`, with `--target-asset-uid`).
 | is too busy for a single submission | After 3 attempts, it is left out, and the report lists it |
 | fails (error 500) | The submission is left out, and the report lists it. The transfer stops when it happens to 10 of the last 100 submissions. A submission that the server was too busy for counts too |
 | blocks whoever sends too many requests (error 503, or 400 with a web page) | The transfer stops at once. Wait a few minutes, and use fewer connections |
+
+---
+
+← Previous: [Sending submissions](transfer.md) | [Index](README.md) | Next: [Files](files.md) →

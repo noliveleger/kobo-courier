@@ -1,3 +1,5 @@
+[← Index](README.md)
+
 # Development
 
 Install the application with its `dev` and `ui` options, see [Installation](installation.md).
@@ -20,3 +22,7 @@ npm run build
 
 Some files of the tests come from ODK Briefcase and Enketo, see
 [their origin](../tests/fixtures/README.md).
+
+---
+
+← Previous: [Files](files.md) | [Index](README.md)
