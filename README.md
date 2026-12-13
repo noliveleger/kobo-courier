@@ -73,10 +73,9 @@ kobo-courier push <project uid> --to-account <other account>
 
 ## Written with AI
 
-The code, the tests and the documentation were written with
-[Claude Code](https://claude.com/claude-code) (Claude Opus), under the supervision of
-[Olivier Léger](https://github.com/noliveleger), who made the decisions and tested the
-application.
+Built by [Olivier Léger](https://github.com/noliveleger) with
+[Claude Code](https://claude.com/claude-code) (Claude Opus). The back end was reviewed by a
+human, the front end was not: reviews are welcome.
 
 ## Status
 
