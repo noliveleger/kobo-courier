@@ -1,0 +1,788 @@
+import functools
+import shutil
+import threading
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+import typer
+
+from kobo_courier.access import (
+    get_encrypt_refusal,
+    get_pull_refusal,
+    get_push_refusal,
+    get_status,
+)
+from kobo_courier.accounts import Account, AccountStore, normalize_server_url
+from kobo_courier.api.kpi import KpiClient
+from kobo_courier.api.openrosa import OpenRosaClient
+from kobo_courier.cancellation import Cancellation
+from kobo_courier.constants import MAX_THREADS, PUBLIC_SERVERS
+from kobo_courier.crypto import load_private_key, normalize_public_key
+from kobo_courier.enketo import is_export, open_export
+from kobo_courier.exceptions import (
+    CancelledError,
+    CourierError,
+    KeyStoreError,
+    PassphraseError,
+    ProjectNotPulledError,
+)
+from kobo_courier.keys import KeyStore, RegisteredKey
+from kobo_courier.parallel import RequestLimiter
+from kobo_courier.servers import ServerStore
+from kobo_courier.services.constants import ENCRYPTED_REFUSAL
+from kobo_courier.services.decrypt import decrypt_project
+from kobo_courier.services.destination import Destination
+from kobo_courier.services.encrypt import (
+    check_can_be_encrypted,
+    create_encrypted_project,
+    encrypt_project,
+    get_settings,
+)
+from kobo_courier.services.keys import add_project_key
+from kobo_courier.services.pull import pull_project
+from kobo_courier.services.push import (
+    PushOptions,
+    PushReport,
+    create_copy,
+    get_missing_versions,
+    get_pending_entries,
+    push_export,
+    push_project,
+    write_push_report,
+)
+from kobo_courier.services.statuses import get_pending_statuses
+from kobo_courier.services.supplements import (
+    get_nothing_to_send_reason,
+    get_pending_supplements,
+    get_supplements_refusal,
+)
+from kobo_courier.storage import ProjectStore
+from kobo_courier.ui.constants import PROGRESS_INTERVAL, UNTITLED
+from kobo_courier.xlsform import get_settings as get_xlsform_settings
+from kobo_courier.xlsform import is_xlsform
+
+
+def exposed(method: Callable) -> Callable:
+    """
+    Return the result of a method of the bridge as `{data: ...}`, or as
+    `{error: ...}` when it fails for a reason that the user can understand.
+    """
+
+    @functools.wraps(method)
+    def _call(*args):
+        try:
+            return {'data': method(*args)}
+        except CourierError as e:
+            return {'error': {'code': type(e).__name__, 'message': str(e)}}
+
+    return _call
+
+
+class Bridge:
+    """
+    What the page can ask for: each public method is a function of
+    `window.pywebview.api` there.
+
+    Each call has its own thread, so a long one does not freeze the window. It
+    tells how it goes with events. API tokens come in, but never go out.
+    """
+
+    def __init__(
+        self,
+        config_dir: Path,
+        storage_dir: Path,
+        emit: Callable[[str, Any], None],
+        choose_file: Callable[[str, str | None], str | None],
+        create_client: Callable[[str, str], KpiClient] = KpiClient,
+        create_openrosa_client: Callable[[str, str], OpenRosaClient] = OpenRosaClient,
+    ):
+        # Without the underscore, pywebview would expose the attributes too
+        self._accounts = AccountStore(config_dir)
+        self._choose_file = choose_file
+        self._create_client = create_client
+        self._create_openrosa_client = create_openrosa_client
+        self._emit = emit
+        self._is_passphrase_saved = False
+        self._keys = KeyStore(config_dir)
+        # `{address of KPI: what all the transfers with this server share}`
+        self._limiters: dict[str, RequestLimiter] = {}
+        self._lock = threading.Lock()
+        self._passphrase: str | None = None
+        self._passphrase_answered = threading.Event()
+        self._passphrase_lock = threading.Lock()
+        # `{uid of the project that is processed: what stops it}`
+        self._running: dict[str, Cancellation] = {}
+        self._servers = ServerStore(config_dir)
+        self._storage_dir = storage_dir
+
+    @exposed
+    def add_account(self, name: str, server: str, kc_url: str, token: str) -> dict:
+        """
+        `server` is the name of a public one, or the address of KPI.
+        """
+
+        if server in PUBLIC_SERVERS:
+            server, kc_url = PUBLIC_SERVERS[server]
+        kpi_url, kc_url = normalize_server_url(server), normalize_server_url(kc_url)
+        token = token.strip()
+        with self._create_client(kpi_url, token) as client:
+            username = client.get_username()
+        account = self._accounts.add(
+            Account(
+                name=name.strip(), kpi_url=kpi_url, kc_url=kc_url, username=username
+            ),
+            token,
+        )
+        self._accounts.use(account.name)
+        return self._get_state()
+
+    @exposed
+    def add_key(
+        self, asset_uid: str, path: str, passphrase: str, is_saved: bool
+    ) -> str:
+        """
+        Register the private key of a project, and return its name.
+        """
+
+        with self._get_client() as client:
+            key, _ = add_project_key(
+                client, self._keys, asset_uid, Path(path), passphrase=passphrase or None
+            )
+        if passphrase and is_saved:
+            self._keys.save_passphrase(key, passphrase)
+        return key.name
+
+    @exposed
+    def answer_passphrase(self, passphrase: str | None, is_saved: bool) -> None:
+        """
+        Answer the event `passphrase`. `None` gives up.
+        """
+
+        self._passphrase = passphrase
+        self._is_passphrase_saved = is_saved
+        self._passphrase_answered.set()
+
+    @exposed
+    def cancel(self, source: str, target_uid: str | None) -> None:
+        """
+        Stop `pull()` or `push()`, which takes some time: it then returns what was
+        done. The arguments are the ones it was called with.
+        """
+
+        asset_uid = target_uid if is_export(source) else source
+        with self._lock:
+            cancellation = self._running.get(asset_uid)
+        if cancellation:
+            cancellation.request()
+
+    @exposed
+    def choose_file(self, kind: str, filename: str | None = None) -> str | None:
+        """
+        Let the user choose a file, and return its path.
+
+        `kind` is `key`, `new-key`, `xlsform`, `export` or `error-log`. `filename` is
+        the name to suggest for a new file.
+        """
+
+        return self._choose_file(kind, filename)
+
+    @exposed
+    def create_key(self, path: str, passphrase: str, is_saved: bool) -> str:
+        """
+        Create a private key with its public key, and return its name.
+        """
+
+        key = self._keys.create(Path(path), passphrase=passphrase or None)
+        if passphrase and is_saved:
+            self._keys.save_passphrase(key, passphrase)
+        return key.name
+
+    @exposed
+    def encrypt(self, source: str, name: str, key_name: str | None) -> dict:
+        """
+        Deploy an XLSForm, or a project without submissions, with the public key of
+        a registered key. Without `key_name`, the form must already have one.
+        """
+
+        account = self._accounts.get()
+        with self._get_client(account) as client:
+            public_key = self._get_form(client, source)[1]
+            if key_name:
+                public_key = self._get_key(key_name).public_key
+            if not public_key:
+                raise CourierError('Choose the key that encrypts the data')
+            if is_xlsform(source):
+                project = create_encrypted_project(
+                    client, Path(source), public_key, account.kc_url, name
+                )
+            else:
+                project = encrypt_project(
+                    client, source, public_key, account.kc_url, name
+                )
+        self._keys.link(
+            public_key, f'{account.kpi_url}/{project["uid"]}', project['name']
+        )
+        return {'uid': project['uid'], 'name': project['name']}
+
+    @exposed
+    def get_keys(self) -> list[dict]:
+        return [
+            {
+                'name': key.name,
+                'fingerprint': key.fingerprint,
+                'projects': list(key.projects.values()),
+            }
+            for key in self._keys.get_all()
+        ]
+
+    @exposed
+    def get_projects(self) -> list[dict]:
+        account = self._accounts.get()
+        with self._get_client(account) as client:
+            projects = list(client.iterate_projects())
+        linked_urls = {url for key in self._keys.get_all() for url in key.projects}
+        return [
+            {
+                'uid': project['uid'],
+                'name': project['name'] or UNTITLED,
+                'owner': project['owner__username'],
+                'status': get_status(project),
+                # `None` when the account is not allowed to see all of them
+                'submissionsCount': project['deployment__submission_count'],
+                'isEncrypted': bool(project['deployment__encrypted']),
+                'encryptRefusal': get_encrypt_refusal(project, account.username),
+                'pullRefusal': get_pull_refusal(project, account.username),
+                'pushRefusal': get_push_refusal(project, account.username),
+                'hasKey': f'{account.kpi_url}/{project["uid"]}' in linked_urls,
+                **self._get_local_counts(account, project['uid']),
+            }
+            for project in projects
+        ]
+
+    @exposed
+    def get_state(self) -> dict:
+        return self._get_state()
+
+    @exposed
+    def get_targets(self, account_name: str, asset_uid: str | None) -> list[dict]:
+        """
+        Return the projects of an account, and why some of them cannot receive
+        submissions.
+
+        `asset_uid` is the project of the current account that is sent, if any.
+        """
+
+        account = self._accounts.get(account_name)
+        sent_url, copy_uids = None, []
+        if asset_uid:
+            store = self._get_store(self._accounts.get(), asset_uid)
+            sent_url = f'{store.server}/{asset_uid}'
+            store.get_project()
+            # Older versions of the application did not save what is sent
+            store.initialize()
+            copy_uids = store.get_copies(account.kpi_url)
+        with self._get_client(account) as client:
+            projects = list(client.iterate_projects())
+
+        return [
+            {
+                'uid': project['uid'],
+                'name': project['name'] or UNTITLED,
+                'refusal': get_push_refusal(
+                    project, account.username, is_copy=project['uid'] in copy_uids
+                ),
+            }
+            for project in projects
+            # A project cannot receive its own submissions
+            if f'{account.kpi_url}/{project["uid"]}' != sent_url
+        ]
+
+    @exposed
+    def open_folder(self, asset_uid: str) -> None:
+        """
+        Show what was downloaded in the file manager of the system.
+        """
+
+        directory = self._get_store(self._accounts.get(), asset_uid).directory
+        if not directory.is_dir():
+            raise ProjectNotPulledError('This project is not downloaded yet')
+        typer.launch(str(directory))
+
+    @exposed
+    def prepare_encryption(self, source: str) -> dict:
+        """
+        Tell whether a form can be encrypted, without changing anything.
+        """
+
+        with self._get_client() as client:
+            name, public_key = self._get_form(client, source)
+        key = self._keys.find(public_key) if public_key else None
+        return {
+            'name': name,
+            'hasPublicKey': bool(public_key),
+            'keyName': key and key.name,
+        }
+
+    @exposed
+    def prepare_push(
+        self, source: str, account_name: str, target_uid: str | None
+    ) -> dict:
+        """
+        Tell what `push()` would do with the same arguments, without sending
+        anything.
+        """
+
+        account = self._accounts.get(account_name)
+        with (
+            self._get_client(account) as kpi,
+            self._get_openrosa_client(account) as openrosa,
+        ):
+            if is_export(source):
+                destination = Destination(kpi, openrosa, target_uid)
+                with open_export(Path(source)) as export:
+                    submissions = [*export.submissions, *export.drafts]
+                    counts = {
+                        'submissionsCount': len(export.submissions),
+                        'draftsCount': len(export.drafts),
+                        'lostCount': len(export.lost),
+                        'otherFormIds': sorted(export.form_ids - {target_uid}),
+                    }
+                    is_source_encrypted = any(s.is_encrypted for s in submissions)
+                    copy_uids = []
+            else:
+                store = self._get_store(self._accounts.get(), source)
+                entries = store.get_entries()
+                # Older versions of the application did not save what is sent
+                store.initialize()
+                destination = target_uid and Destination(kpi, openrosa, target_uid)
+                counts = {
+                    'submissionsCount': len(
+                        get_pending_entries(
+                            store, destination.key if destination else ''
+                        )
+                    ),
+                    'versionsCount': len(
+                        get_missing_versions(store, destination)
+                        if destination
+                        else store.get_versions()
+                    ),
+                    'statusesCount': len(
+                        get_pending_statuses(
+                            store, destination.key if destination else ''
+                        )
+                    ),
+                    'supplementsCount': len(
+                        get_pending_supplements(
+                            store, destination.key if destination else ''
+                        )
+                    ),
+                }
+                is_source_encrypted = any(entry.is_encrypted for entry in entries)
+                copy_uids = store.get_copies(account.kpi_url)
+
+            if destination:
+                destination.check_can_receive(destination.asset_uid in copy_uids)
+                is_encrypted = (
+                    bool(destination.get_public_key())
+                    if destination.is_deployed
+                    else is_source_encrypted
+                )
+            else:
+                # A copy has the same form, with its public key
+                is_encrypted = bool(
+                    get_settings(store.get_versions()[0]).get('public_key')
+                )
+
+            supplements_refusal = None
+            if is_export(source):
+                # An export of Enketo never has any
+                pass
+            elif is_encrypted:
+                supplements_refusal = ENCRYPTED_REFUSAL
+            elif not counts['supplementsCount']:
+                supplements_refusal = get_nothing_to_send_reason(store)
+            elif destination:
+                supplements_refusal = get_supplements_refusal(destination, is_encrypted)
+        return {
+            'submissionsCount': 0,
+            'draftsCount': 0,
+            'lostCount': 0,
+            'versionsCount': 0,
+            'statusesCount': 0,
+            'supplementsCount': 0,
+            'otherFormIds': [],
+            **counts,
+            'supplementsRefusal': supplements_refusal,
+            'isEncrypted': is_encrypted,
+            'losesEncryption': is_source_encrypted and not is_encrypted,
+            'copyUids': copy_uids,
+        }
+
+    @exposed
+    def push(
+        self,
+        source: str,
+        account_name: str,
+        target_uid: str | None,
+        name: str | None,
+        options: dict,
+    ) -> dict:
+        """
+        Send an export of Enketo, or a project of the current account, to
+        `target_uid`. Without it, the project is sent to a new one called `name`.
+        """
+
+        account = self._accounts.get(account_name)
+        push_options = PushOptions(
+            is_version_optional=bool(options.get('isVersionOptional')),
+            can_send_decrypted=bool(options.get('canSendDecrypted')),
+            can_send_drafts=bool(options.get('canSendDrafts')),
+            can_send_supplements=bool(options.get('canSendSupplements')),
+        )
+        # The page only knows the source
+        on_progress = self._get_progress(source, 'send')
+        threads = self._servers.get_threads(account.kpi_url)
+        # An export goes with the project that receives it
+        run = self._run(target_uid, account) if is_export(source) else self._run(source)
+        with (
+            run as (store, cancellation),
+            self._get_client(account, cancellation) as kpi,
+            self._get_openrosa_client(account, cancellation) as openrosa,
+        ):
+            kpi.on_pause = openrosa.on_pause = self._get_on_pause(source)
+            if is_export(source) or target_uid:
+                destination = Destination(kpi, openrosa, target_uid)
+            else:
+                target_uid = create_copy(store, kpi, name, threads=threads)
+                # The user must know about the copy, even if they stop now
+                with cancellation.postpone():
+                    destination = Destination(kpi, openrosa, target_uid)
+            try:
+                if is_export(source):
+                    with open_export(Path(source)) as export:
+                        report = push_export(
+                            store,
+                            export,
+                            destination,
+                            self._keys,
+                            self._ask_passphrase,
+                            push_options,
+                            on_progress,
+                            threads,
+                        )
+                else:
+                    store.initialize()
+                    report = push_project(
+                        store,
+                        destination,
+                        self._keys,
+                        self._ask_passphrase,
+                        push_options,
+                        account.kc_url,
+                        on_progress,
+                        threads,
+                    )
+            except CancelledError:
+                if not cancellation.is_requested:
+                    # It is the question about the passphrase
+                    raise
+                # Nothing was sent yet
+                report = PushReport(is_cancelled=True)
+            store.initialize()
+            _, error_log = write_push_report(
+                store, report, destination.name if is_export(source) else None
+            )
+        return {
+            'report': report.describe(has_errors=False),
+            'errors': [
+                {'message': message, 'submissionsCount': count}
+                for message, count in report.count_errors()
+            ],
+            'errorLog': error_log and str(error_log),
+            'isCancelled': report.is_cancelled,
+            'isComplete': report.is_complete,
+            'isInterrupted': report.interruption is not None,
+            'targetUid': target_uid,
+            'targetName': destination.name,
+        }
+
+    @exposed
+    def register_key(self, path: str, passphrase: str, is_saved: bool) -> str:
+        """
+        Register a private key that no project uses yet, and return its name.
+        """
+
+        key = self._keys.add(Path(path), passphrase=passphrase or None)
+        if passphrase and is_saved:
+            self._keys.save_passphrase(key, passphrase)
+        return key.name
+
+    @exposed
+    def pull(self, asset_uid: str, is_decrypted: bool) -> dict:
+        """
+        Download the submissions of a project, decrypt them if asked to, and return
+        what there is on this computer.
+        """
+
+        account = self._accounts.get()
+        reports, results = [], {'newVersionsCount': 0, 'supplementsCount': 0}
+        is_complete = is_cancelled = False
+        with self._run(asset_uid, account) as (store, cancellation):
+            try:
+                with self._get_client(account, cancellation) as client:
+                    client.on_pause = self._get_on_pause(asset_uid)
+                    report = pull_project(
+                        client,
+                        store,
+                        self._keys,
+                        on_progress=self._get_progress(asset_uid, 'download'),
+                        threads=self._servers.get_threads(account.kpi_url),
+                    )
+                store.write_report('pull', str(report))
+                reports.append(str(report))
+                results = {
+                    'newVersionsCount': report.new_versions,
+                    'supplementsCount': report.supplements,
+                }
+                is_complete = report.is_complete
+                if is_decrypted:
+                    report = decrypt_project(
+                        store,
+                        self._keys,
+                        self._ask_passphrase,
+                        self._get_progress(asset_uid, 'decrypt'),
+                        cancellation,
+                    )
+                    store.write_report('decrypt', str(report))
+                    reports.append(str(report))
+                    is_complete = is_complete and not report.failed
+            except CancelledError:
+                if not cancellation.is_requested:
+                    # It is the question about the passphrase
+                    raise
+                is_complete, is_cancelled = False, True
+        return {
+            **results,
+            'report': '\n\n'.join(reports),
+            'isCancelled': is_cancelled,
+            'isComplete': is_complete,
+            **self._get_local_counts(account, asset_uid),
+        }
+
+    @exposed
+    def remove_account(self, name: str) -> dict:
+        self._accounts.remove(name)
+        return self._get_state()
+
+    @exposed
+    def remove_key(self, name: str) -> None:
+        """
+        Forget a key. Its file is kept.
+        """
+
+        self._keys.remove(name)
+
+    @exposed
+    def save_error_log(self, path: str) -> str | None:
+        """
+        Copy the errors of a transfer where the user wants, and return that path.
+        `path` is the `errorLog` that `push()` returned.
+        """
+
+        source = Path(path)
+        target = self._choose_file('error-log', source.name)
+        if not target:
+            return None
+        try:
+            shutil.copyfile(source, target)
+        except OSError as e:
+            raise CourierError(f'{target} cannot be written: {e}') from e
+        return target
+
+    @exposed
+    def set_supplements(self, name: str, is_enabled: bool) -> dict:
+        """
+        Choose whether `push()` is asked by default to send the transcripts, the
+        translations and the analysis of the projects of an account.
+        """
+
+        self._accounts.set_supplements(name, bool(is_enabled))
+        return self._get_state()
+
+    @exposed
+    def set_threads(self, kpi_url: str, threads: int) -> dict:
+        """
+        Change how many requests a server gets at the same time.
+        """
+
+        if kpi_url not in {account.kpi_url for account in self._accounts.get_all()}:
+            raise CourierError(f'No account uses {kpi_url}')
+        if not 1 <= threads <= MAX_THREADS:
+            raise CourierError(f'Choose a number between 1 and {MAX_THREADS}')
+        self._servers.set_threads(kpi_url, int(threads))
+        # The transfers in progress slow down too
+        self._get_limiter(kpi_url).set_limit(int(threads))
+        return self._get_state()
+
+    @exposed
+    def use_account(self, name: str) -> dict:
+        self._accounts.use(name)
+        return self._get_state()
+
+    def _ask_passphrase(self, key: RegisteredKey) -> str:
+        """
+        Ask the page for the passphrase until it opens the key.
+        """
+
+        pem = Path(key.path).read_bytes()
+        error = None
+        # One question at a time, two projects may need their key together
+        with self._passphrase_lock:
+            while True:
+                self._passphrase_answered.clear()
+                self._emit('passphrase', {'key': key.name, 'error': error})
+                self._passphrase_answered.wait()
+                passphrase, self._passphrase = self._passphrase, None
+                if passphrase is None:
+                    raise CancelledError('The submissions are still encrypted')
+                try:
+                    load_private_key(pem, passphrase)
+                except PassphraseError as e:
+                    error = str(e)
+                    continue
+                if self._is_passphrase_saved:
+                    try:
+                        self._keys.save_passphrase(key, passphrase)
+                    except KeyStoreError as e:
+                        self._emit('warning', str(e))
+                return passphrase
+
+    def _get_client(
+        self, account: Account | None = None, cancellation: Cancellation | None = None
+    ) -> KpiClient:
+        account = account or self._accounts.get()
+        token = self._accounts.get_token(account)
+        client = self._create_client(account.kpi_url, token)
+        if cancellation:
+            client.cancellation = cancellation
+            client.limiter = self._get_limiter(account.kpi_url)
+        return client
+
+    def _get_form(self, client: KpiClient, source: str) -> tuple[str, str | None]:
+        """
+        Return the name of the project that `source` makes, and the public key that
+        its form already has.
+        """
+
+        if is_xlsform(source):
+            settings = get_xlsform_settings(Path(source))
+            name = settings.get('form_title') or Path(source).stem
+        else:
+            asset = client.get_asset(source)
+            check_can_be_encrypted(client, asset)
+            settings, name = get_settings(asset), asset['name']
+        public_key = settings.get('public_key')
+        return name, public_key and normalize_public_key(public_key)
+
+    def _get_key(self, name: str) -> RegisteredKey:
+        for key in self._keys.get_all():
+            if key.name == name:
+                return key
+        raise KeyStoreError(f'There is no key called {name!r}')
+
+    def _get_limiter(self, kpi_url: str) -> RequestLimiter:
+        with self._lock:
+            if kpi_url not in self._limiters:
+                threads = self._servers.get_threads(kpi_url)
+                self._limiters[kpi_url] = RequestLimiter(threads)
+            return self._limiters[kpi_url]
+
+    def _get_local_counts(self, account: Account, asset_uid: str) -> dict:
+        try:
+            entries = self._get_store(account, asset_uid).get_entries()
+        except ProjectNotPulledError:
+            entries = []
+        return {
+            'downloadedCount': len(entries),
+            'stillEncryptedCount': sum(
+                entry.is_encrypted and not entry.is_decrypted for entry in entries
+            ),
+        }
+
+    def _get_on_pause(self, uid: str) -> Callable[[int], None]:
+        """
+        Return what tells the page how long a busy server is left alone.
+        """
+
+        return lambda seconds: self._emit('pause', {'uid': uid, 'seconds': seconds})
+
+    def _get_openrosa_client(
+        self, account: Account, cancellation: Cancellation | None = None
+    ) -> OpenRosaClient:
+        token = self._accounts.get_token(account)
+        client = self._create_openrosa_client(account.kc_url, token)
+        if cancellation:
+            client.cancellation = cancellation
+            client.limiter = self._get_limiter(account.kpi_url)
+        return client
+
+    def _get_progress(self, asset_uid: str, step: str) -> Callable[[int, int], None]:
+        emitted_at = 0.0
+
+        def _on_progress(done: int, total: int) -> None:
+            nonlocal emitted_at
+            now = time.monotonic()
+            if done < total and now - emitted_at < PROGRESS_INTERVAL:
+                return
+            emitted_at = now
+            self._emit(
+                'progress',
+                {'uid': asset_uid, 'step': step, 'done': done, 'total': total},
+            )
+
+        return _on_progress
+
+    def _get_state(self) -> dict:
+        return {
+            'accounts': [
+                {
+                    'name': account.name,
+                    'username': account.username,
+                    'kpiUrl': account.kpi_url,
+                    'isCurrent': account.is_current,
+                    'threads': self._servers.get_threads(account.kpi_url),
+                    'sendsSupplements': account.sends_supplements,
+                }
+                for account in self._accounts.get_all()
+            ],
+            'servers': {name: urls[0] for name, urls in PUBLIC_SERVERS.items()},
+            'maxThreads': MAX_THREADS,
+            'storageDir': str(self._storage_dir),
+        }
+
+    def _get_store(self, account: Account, asset_uid: str) -> ProjectStore:
+        return ProjectStore(self._storage_dir, account.kpi_url, asset_uid)
+
+    @contextmanager
+    def _run(
+        self, asset_uid: str, account: Account | None = None
+    ) -> Iterator[tuple[ProjectStore, Cancellation]]:
+        """
+        Give the storage of a project, to a single task at a time, and what
+        `cancel()` uses to stop this task.
+        """
+
+        cancellation = Cancellation()
+        with self._lock:
+            if asset_uid in self._running:
+                raise CourierError('This project is already being processed')
+            self._running[asset_uid] = cancellation
+        try:
+            store = self._get_store(account or self._accounts.get(), asset_uid)
+            yield store, cancellation
+        finally:
+            with self._lock:
+                del self._running[asset_uid]

@@ -1,0 +1,8 @@
+.root {
+  padding: 12px 24px;
+}
+
+.message {
+  font-size: var(--mantine-font-size-md);
+  color: var(--mantine-color-gray-1);
+}

@@ -2,7 +2,7 @@
 
 Four HTTP connections at most are open at the same time. Each server has its own
 setting, from 1 to 32, shared by all its accounts, and `--threads` changes it for a
-single command.
+single command. In the window, the projects that are transferred together share it.
 
 ```shell
 kobo-courier servers set eu --threads 8

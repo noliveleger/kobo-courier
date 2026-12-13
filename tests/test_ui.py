@@ -1,0 +1,371 @@
+import csv
+import json
+import zipfile
+
+import httpx
+import pytest
+from cryptography.hazmat.primitives.serialization import (
+    BestAvailableEncryption,
+    Encoding,
+    PrivateFormat,
+)
+
+from kobo_courier.api.kpi import KpiClient
+from kobo_courier.api.openrosa import OpenRosaClient
+from kobo_courier.crypto import load_private_key
+from kobo_courier.keys import KeyStore
+from kobo_courier.ui.bridge import Bridge
+from tests.encrypted_project import (
+    ENKETO_SUBMISSIONS,
+    KEY_PATH,
+    add_encrypted_submissions,
+)
+from tests.fake_destination import COPY_UID, FakeDestination
+from tests.fake_server import ASSET_UID, FakeKpi
+
+
+@pytest.fixture
+def answers():
+    """
+    What the user answers each time that the page asks for a passphrase.
+    """
+
+    return []
+
+
+@pytest.fixture
+def bridge(tmp_path, server, destination_server, events, answers):
+    def _emit(name, detail):
+        events.append((name, detail))
+        if name == 'passphrase':
+            bridge.answer_passphrase(*answers.pop(0))
+
+    servers = {s.url: s for s in (server, destination_server)}
+    bridge = Bridge(
+        tmp_path / 'config',
+        tmp_path / 'storage',
+        _emit,
+        lambda kind, filename: str(KEY_PATH),
+        lambda url, token: KpiClient(url, token, servers[url].transport),
+        lambda url, token: OpenRosaClient(url, token, servers[url].transport),
+    )
+    _get_data(bridge.add_account('work', server.url, server.url, ' secret '))
+    return bridge
+
+
+@pytest.fixture
+def destination_server():
+    return FakeDestination()
+
+
+@pytest.fixture
+def events():
+    return []
+
+
+@pytest.fixture
+def server():
+    return FakeKpi()
+
+
+def test_accounts(bridge, server):
+    state = _get_data(bridge.add_account('other', server.url, server.url, 'secret'))
+    assert [(a['name'], a['isCurrent']) for a in state['accounts']] == [
+        ('work', False),
+        ('other', True),
+    ]
+    state = _get_data(bridge.use_account('work'))
+    assert state['accounts'][0]['isCurrent']
+    # The page never gets the tokens back
+    assert 'secret' not in json.dumps(state)
+
+    assert len(_get_data(bridge.remove_account('other'))['accounts']) == 1
+    error = bridge.add_account('wrong', 'http://example.org', '', 'secret')['error']
+    assert error == {
+        'code': 'AccountError',
+        'message': "'http://example.org' must use HTTPS",
+    }
+
+
+def test_threads_of_server(bridge, server):
+    state = _get_data(bridge.set_threads(server.url, 32))
+    assert [account['threads'] for account in state['accounts']] == [32]
+    for threads in (0, 33):
+        result = bridge.set_threads(server.url, threads)
+        assert 'between 1 and 32' in result['error']['message']
+    assert 'error' in bridge.set_threads('https://other.example.org', 2)
+
+
+def test_supplements_of_account(bridge, server):
+    url = server.url
+    _get_data(bridge.add_account('other', url, url, 'secret'))
+    _get_data(bridge.set_supplements('other', True))
+    # Adding it again, e.g. with another token, keeps its settings
+    state = _get_data(bridge.add_account('other', url, url, 'secret'))
+    assert {a['name']: a['sendsSupplements'] for a in state['accounts']} == {
+        'work': False,
+        'other': True,
+    }
+    assert 'error' in bridge.set_supplements('unknown', True)
+
+
+def test_pull_encrypted_project(bridge, server, events, answers, tmp_path):
+    add_encrypted_submissions(server)
+    assert bridge.pull(ASSET_UID, True)['error']['code'] == 'MissingKeyError'
+
+    path = _get_data(bridge.choose_file('key'))
+    assert _get_data(bridge.add_key(ASSET_UID, path, '', False)) == KEY_PATH.stem
+    (project,) = _get_data(bridge.get_projects())
+    assert (project['hasKey'], project['downloadedCount']) == (True, 0)
+
+    result = _get_data(bridge.pull(ASSET_UID, False))
+    count = len(ENKETO_SUBMISSIONS)
+    assert (result['downloadedCount'], result['stillEncryptedCount']) == (count, count)
+    result = _get_data(bridge.pull(ASSET_UID, True))
+    assert (result['stillEncryptedCount'], result['isComplete']) == (0, True)
+    assert events[-1] == (
+        'progress',
+        {'uid': ASSET_UID, 'step': 'decrypt', 'done': count, 'total': count},
+    )
+
+
+def test_passphrase_is_asked_for(bridge, server, events, answers, tmp_path):
+    add_encrypted_submissions(server)
+    key_store = KeyStore(tmp_path / 'config')
+    path = tmp_path / 'protected.pem'
+    private_key = load_private_key(KEY_PATH.read_bytes())
+    path.write_bytes(_protect(private_key, b'open sesame'))
+    error = bridge.add_key(ASSET_UID, str(path), '', False)['error']
+    assert error['code'] == 'PassphraseError'
+    _get_data(bridge.add_key(ASSET_UID, str(path), 'open sesame', False))
+
+    answers[:] = [(None, False)]
+    assert bridge.pull(ASSET_UID, True)['error']['code'] == 'CancelledError'
+
+    events.clear()
+    answers[:] = [('wrong', True), ('open sesame', True)]
+    assert _get_data(bridge.pull(ASSET_UID, True))['stillEncryptedCount'] == 0
+    questions = [detail for name, detail in events if name == 'passphrase']
+    assert [question['error'] for question in questions] == [
+        None,
+        'The passphrase is wrong',
+    ]
+
+    # It was saved, the page is not asked anymore
+    (key,) = key_store.get_all()
+    assert key_store.load(key, lambda key: pytest.fail('asked again'))
+
+
+def test_projects_have_a_status(bridge, server):
+    def _get_status():
+        (project,) = _get_data(bridge.get_projects())
+        return project['status']
+
+    assert _get_status() == 'deployed'
+    server.asset['deployment__active'] = False
+    assert _get_status() == 'archived'
+    server.asset['has_deployment'] = False
+    assert _get_status() == 'draft'
+
+
+def test_pull(bridge, server, tmp_path):
+    assert bridge.open_folder(ASSET_UID)['error']['code'] == 'ProjectNotPulledError'
+    server.versions['v1'] = {'survey': []}
+    server.add_submission(
+        1,
+        'uuid-1',
+        f'<{ASSET_UID}><name>Ada</name>'
+        f'<meta><instanceID>uuid:uuid-1</instanceID></meta></{ASSET_UID}>',
+    )
+    assert '1 new submissions' in _get_data(bridge.pull(ASSET_UID, True))['report']
+    (path,) = tmp_path.glob('storage/*/*/submissions/uuid-1/submission.xml')
+    assert 'Ada' in path.read_text(encoding='utf-8')
+
+
+def test_transfers_of_busy_server(bridge, server, destination_server, events):
+    server.versions['v1'] = {'survey': [{'type': 'text', 'name': 'name'}]}
+    server.add_submission(
+        1, 'uuid-1', _xml('v1'), _validation_status={'uid': 'validation_status_on_hold'}
+    )
+    server.failures = [httpx.Response(502)]
+    assert _get_data(bridge.pull(ASSET_UID, False))['isComplete']
+    pauses = [detail for name, detail in events if name == 'pause']
+    assert pauses == [
+        {'uid': ASSET_UID, 'seconds': 1},
+        {'uid': ASSET_UID, 'seconds': 0},
+    ]
+
+    url = destination_server.url
+    _get_data(bridge.add_account('other', url, url, 'secret'))
+    _get_data(bridge.use_account('work'))
+    plan = _get_data(bridge.prepare_push(ASSET_UID, 'other', None))
+    assert plan['statusesCount'] == 1
+    events.clear()
+    destination_server.failures = [httpx.Response(504), httpx.Response(503)]
+    result = _get_data(bridge.push(ASSET_UID, 'other', None, 'Copy', {}))
+    assert (result['isInterrupted'], result['isComplete']) == (True, False)
+    assert 'is blocking us' in result['report']
+    assert 'pause' in [name for name, _ in events]
+
+    result = _get_data(bridge.push(ASSET_UID, 'other', COPY_UID, None, {}))
+    assert (result['isInterrupted'], result['isComplete']) == (False, True)
+    assert '1 validation statuses sent' in result['report']
+    plan = _get_data(bridge.prepare_push(ASSET_UID, 'other', COPY_UID))
+    assert plan['statusesCount'] == 0
+
+
+def test_push_project(bridge, server, destination_server, events):
+    server.versions['v1'] = {'survey': [{'type': 'text', 'name': 'name'}]}
+    server.add_submission(1, 'uuid-1', _xml('v1'))
+    translation = {'language': 'en', 'source_language': 'fr', 'value': 'Hi'}
+    server.advanced_features = [
+        {
+            'question_xpath': 'name',
+            'action': 'manual_translation',
+            'params': [{'language': 'en'}],
+        }
+    ]
+    date = '2026-12-01T10:00:00Z'
+    version = {'_data': translation, '_dateCreated': date, '_dateAccepted': date}
+    server.supplements['uuid-1'] = {
+        'name': {'manual_translation': {'en': {'_versions': [version]}}}
+    }
+    assert _get_data(bridge.pull(ASSET_UID, False))['supplementsCount'] == 1
+    url = destination_server.url
+    _get_data(bridge.add_account('other', url, url, 'secret'))
+    _get_data(bridge.use_account('work'))
+
+    def _can_receive():
+        (target,) = _get_data(bridge.get_targets('other', ASSET_UID))
+        return target['refusal'] is None
+
+    assert _get_data(bridge.get_targets('work', ASSET_UID)) == []
+    assert not _can_receive()
+    plan = _get_data(bridge.prepare_push(ASSET_UID, 'other', None))
+    assert (plan['submissionsCount'], plan['versionsCount']) == (1, 1)
+    assert (plan['supplementsCount'], plan['supplementsRefusal']) == (1, None)
+    assert (plan['isEncrypted'], plan['losesEncryption']) == (False, False)
+    assert not destination_server.asset['has_deployment']
+
+    options = {'canSendSupplements': True}
+    result = _get_data(bridge.push(ASSET_UID, 'other', None, 'Copy', options))
+    assert (result['isComplete'], result['targetUid']) == (True, COPY_UID)
+    assert list(destination_server.submissions) == ['uuid:uuid-1']
+    assert events[-1] == (
+        'progress',
+        {'uid': ASSET_UID, 'step': 'send', 'done': 2, 'total': 2},
+    )
+    assert list(destination_server.supplements) == ['uuid-1']
+
+    assert _get_data(bridge.prepare_push(ASSET_UID, 'other', None))['copyUids'] == [
+        COPY_UID
+    ]
+    plan = _get_data(bridge.prepare_push(ASSET_UID, 'other', COPY_UID))
+    assert (plan['submissionsCount'], plan['versionsCount']) == (0, 0)
+    assert plan['supplementsCount'] == 0
+    assert plan['supplementsRefusal'] == 'the other project already has them'
+
+    assert _can_receive()
+    destination_server.asset['deployment__active'] = False
+    assert not _can_receive()
+    # The first transfer to the copy was interrupted before its form was deployed
+    destination_server.asset['has_deployment'] = False
+    assert _can_receive()
+    assert _get_data(bridge.get_targets('other', None))[0]['refusal']
+
+
+def test_error_log(bridge, server, destination_server, tmp_path):
+    server.versions['v1'] = {'survey': [{'type': 'text', 'name': 'name'}]}
+    for submission_id, version_uid in ((1, 'v1'), (2, 'é'), (3, 'é')):
+        uuid = f'uuid-{submission_id}'
+        xml = _xml(version_uid).replace('uuid-1', uuid)
+        server.add_submission(submission_id, uuid, xml)
+    _get_data(bridge.pull(ASSET_UID, False))
+    url = destination_server.url
+    _get_data(bridge.add_account('other', url, url, 'secret'))
+    _get_data(bridge.use_account('work'))
+
+    result = _get_data(bridge.push(ASSET_UID, 'other', None, 'Copy', {}))
+    assert not result['isComplete']
+    (error,) = result['errors']
+    assert error['submissionsCount'] == 2
+    assert 'does not have the version é' in error['message']
+    assert 'uuid-2' not in result['report']
+
+    bridge._choose_file = lambda kind, filename: None
+    assert _get_data(bridge.save_error_log(result['errorLog'])) is None
+    path = tmp_path / 'errors.csv'
+    bridge._choose_file = lambda kind, filename: str(path)
+    assert _get_data(bridge.save_error_log(result['errorLog'])) == str(path)
+    with path.open(encoding='utf-8-sig', newline='') as file:
+        assert list(csv.reader(file)) == [
+            ['rootUuid', 'error'],
+            ['uuid-2', error['message']],
+            ['uuid-3', error['message']],
+        ]
+    bridge._choose_file = lambda kind, filename: str(tmp_path / 'missing/errors.csv')
+    result = bridge.save_error_log(result['errorLog'])
+    assert 'cannot be written' in result['error']['message']
+
+
+def test_push_export(bridge, destination_server, tmp_path):
+    url = destination_server.url
+    _get_data(bridge.add_account('other', url, url, 'secret'))
+    destination_server.deploy({'survey': [{'type': 'text', 'name': 'name'}]})
+    path = tmp_path / 'export.zip'
+    with zipfile.ZipFile(path, 'w') as file:
+        file.writestr('one/submission.xml', _xml('d1').replace(ASSET_UID, COPY_UID))
+        record = {'folder': 'one', 'draft': True, 'instanceID': 'uuid:uuid-1'}
+        file.writestr('meta.json', json.dumps([record]))
+
+    plan = _get_data(bridge.prepare_push(str(path), 'other', COPY_UID))
+    assert (plan['submissionsCount'], plan['draftsCount']) == (0, 1)
+    assert plan['otherFormIds'] == []
+    options = {'canSendDrafts': True}
+    result = _get_data(bridge.push(str(path), 'other', COPY_UID, None, options))
+    assert '1 submissions sent' in result['report']
+    assert (result['errors'], result['errorLog']) == ([], None)
+
+    plan = _get_data(bridge.prepare_push(str(path), 'work', ASSET_UID))
+    assert plan['otherFormIds'] == [COPY_UID]
+
+
+def test_encrypt(bridge, server, tmp_path):
+    key_name = _get_data(bridge.create_key(str(tmp_path / 'new.pem'), 'secret', True))
+    assert [key['name'] for key in _get_data(bridge.get_keys())] == [key_name]
+    error = bridge.create_key(str(tmp_path / 'new.pem'), '', False)['error']
+    assert error['code'] == 'KeyStoreError'
+
+    server.asset.update(has_deployment=False, content={'survey': [], 'settings': {}})
+    plan = _get_data(bridge.prepare_encryption(ASSET_UID))
+    assert plan == {'name': 'Survey', 'hasPublicKey': False, 'keyName': None}
+    assert 'Choose the key' in bridge.encrypt(ASSET_UID, '', None)['error']['message']
+    project = _get_data(bridge.encrypt(ASSET_UID, 'Renamed', key_name))
+    assert project == {'uid': ASSET_UID, 'name': 'Renamed'}
+    assert server.asset['deployment__encrypted']
+    (key,) = KeyStore(tmp_path / 'config').get_all()
+    assert list(key.projects.values()) == ['Renamed']
+
+    _get_data(bridge.remove_key(key_name))
+    assert _get_data(bridge.get_keys()) == []
+    assert (tmp_path / 'new.pem').exists()
+
+
+def _get_data(result):
+    assert 'error' not in result, result
+    # pywebview sends it as JSON
+    return json.loads(json.dumps(result['data']))
+
+
+def _protect(private_key, passphrase):
+    return private_key.private_bytes(
+        Encoding.PEM, PrivateFormat.PKCS8, BestAvailableEncryption(passphrase)
+    )
+
+
+def _xml(version_uid):
+    return (
+        f'<{ASSET_UID} id="{ASSET_UID}"><name>Ada</name>'
+        f'<__version__>{version_uid}</__version__>'
+        f'<meta><instanceID>uuid:uuid-1</instanceID></meta></{ASSET_UID}>'
+    )

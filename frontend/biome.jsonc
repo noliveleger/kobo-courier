@@ -1,0 +1,11 @@
+{
+  // Same style as KPI
+  "$schema": "https://biomejs.dev/schemas/1.9.4/schema.json",
+  "files": { "ignore": ["node_modules/**", "*.css", "package-lock.json"] },
+  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
+  "javascript": {
+    "formatter": { "jsxQuoteStyle": "single", "quoteStyle": "single", "semicolons": "asNeeded" }
+  },
+  "organizeImports": { "enabled": true },
+  "linter": { "enabled": true, "rules": { "recommended": true } }
+}

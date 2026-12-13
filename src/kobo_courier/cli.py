@@ -99,6 +99,7 @@ class _WorkflowGroup(TyperGroup):
         'push',
         'encrypt',
         'servers',
+        'ui',
         'help',
     )
 
@@ -504,6 +505,25 @@ def list_servers():
         threads = server_store.get_threads(kpi_url)
         table.add_row(kpi_url, ', '.join(names), str(threads))
     console.print(table)
+
+
+@app.command('ui')
+def open_ui(
+    storage: StorageOption = None,
+    page_url: Annotated[str | None, typer.Option(hidden=True)] = None,
+):
+    """
+    Open the application in a window.
+
+    \b
+    Examples:
+    [cyan]kobo-courier ui[/cyan]
+    [cyan]kobo-courier ui --storage ~/surveys[/cyan]
+    """
+
+    from kobo_courier.ui.window import open_window
+
+    open_window((storage or get_storage_dir()).expanduser().resolve(), page_url)
 
 
 def main():
@@ -1052,7 +1072,8 @@ def _offer_to_save_passphrase(key: RegisteredKey, passphrase: str) -> None:
 
 def _print_push_hints(report: PushReport) -> None:
     """
-    Name the options that send what was left out. The report does not.
+    Name the options that send what was left out. The report does not, because the
+    window shows it too.
     """
 
     if report.drafts:

@@ -6,13 +6,16 @@ import httpx
 import pytest
 
 from kobo_courier.api.kpi import KpiClient
+from kobo_courier.api.openrosa import OpenRosaClient
 from kobo_courier.cancellation import Cancellation
+from kobo_courier.constants import DEFAULT_THREADS
 from kobo_courier.exceptions import CancelledError, StopError
 from kobo_courier.keys import KeyStore
 from kobo_courier.parallel import RequestLimiter
 from kobo_courier.services.failures import FailureCounter
 from kobo_courier.services.pull import pull_project
 from kobo_courier.storage import ProjectStore
+from kobo_courier.ui.bridge import Bridge
 from tests.fake_server import ASSET_UID, FakeKpi
 
 
@@ -86,6 +89,38 @@ def test_download_respects_limit(server, transport, tmp_path):
         report = pull_project(client, store, KeyStore(tmp_path / 'config'), threads=2)
     assert report.created == 200
     assert transport.max_count == 2
+
+
+def test_transfers_of_window_share_limit(server, transport, tmp_path):
+    bridge = Bridge(
+        tmp_path / 'config',
+        tmp_path / 'storage',
+        lambda name, detail: None,
+        lambda kind, filename: None,
+        lambda url, token: KpiClient(url, token, transport),
+        lambda url, token: OpenRosaClient(url, token, transport),
+    )
+    for name in ('first', 'second'):
+        result = bridge.add_account(name, server.url, server.url, 'secret')
+        assert 'error' not in result
+    clients = [
+        bridge._get_client(account, Cancellation())
+        for account in bridge._accounts.get_all()
+    ]
+
+    def _get_max_count():
+        transport.max_count = 0
+        with ThreadPoolExecutor(16) as executor:
+            for index in range(48):
+                executor.submit(clients[index % 2].get_username)
+        return transport.max_count
+
+    assert _get_max_count() == DEFAULT_THREADS
+    # It also applies to what is in progress
+    bridge.set_threads(server.url, 5)
+    assert _get_max_count() == 5
+    bridge.set_threads(server.url, 1)
+    assert _get_max_count() == 1
 
 
 def test_first_to_ask_is_first_to_go():

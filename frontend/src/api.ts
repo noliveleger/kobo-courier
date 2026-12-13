@@ -1,0 +1,228 @@
+/** Calls the methods of `Bridge`, in `src/kobo_courier/ui/bridge.py`. */
+
+export interface Account {
+  name: string
+  username: string
+  kpiUrl: string
+  isCurrent: boolean
+  /** How many submissions its server transfers at once. */
+  threads: number
+  /** Whether its projects are sent with their transcripts, translations and analysis, unless told otherwise. */
+  sendsSupplements: boolean
+}
+
+export interface AppState {
+  accounts: Account[]
+  /** `{name: address of KPI}` */
+  servers: Record<string, string>
+  maxThreads: number
+  storageDir: string
+}
+
+export type FileKind = 'export' | 'key' | 'new-key' | 'xlsform'
+
+export interface Key {
+  name: string
+  fingerprint: string
+  projects: string[]
+}
+
+export interface EncryptionPlan {
+  name: string
+  hasPublicKey: boolean
+  /** The registered key that goes with the public key of the form. */
+  keyName: string | null
+}
+
+export interface PushOptions {
+  canSendDecrypted?: boolean
+  canSendDrafts?: boolean
+  canSendSupplements?: boolean
+  isVersionOptional?: boolean
+}
+
+export interface PushPlan {
+  submissionsCount: number
+  draftsCount: number
+  /** Submissions that Enketo lists, but did not export. */
+  lostCount: number
+  versionsCount: number
+  /** Submissions whose validation status is to send. */
+  statusesCount: number
+  /** Submissions whose transcripts, translations or analysis are to send. */
+  supplementsCount: number
+  /** Why there is nothing to send, or why the project cannot receive it, if so. */
+  supplementsRefusal: string | null
+  /** The forms that a ZIP file is for, when it is not the one of the target. */
+  otherFormIds: string[]
+  isEncrypted: boolean
+  /** The data is encrypted, and would not be anymore. */
+  losesEncryption: boolean
+  /** The projects of the server that are copies of the one to send. */
+  copyUids: string[]
+}
+
+export interface PushError {
+  message: string
+  submissionsCount: number
+}
+
+export interface PushResult {
+  /** What was done, without the errors. */
+  report: string
+  errors: PushError[]
+  /** Path of the CSV file that lists the errors of each submission, if there are any. */
+  errorLog: string | null
+  /** The user stopped it before the end. */
+  isCancelled: boolean
+  isComplete: boolean
+  /** An error stopped it before the end. */
+  isInterrupted: boolean
+  targetUid: string
+  targetName: string
+}
+
+interface LocalCounts {
+  downloadedCount: number
+  stillEncryptedCount: number
+}
+
+export interface Project extends LocalCounts {
+  uid: string
+  name: string
+  owner: string
+  status: ProjectStatus
+  /** `null` when the account is not allowed to see all of them. */
+  submissionsCount: number | null
+  /** Why the account cannot encrypt it, download its submissions or add some, if so. */
+  encryptRefusal: string | null
+  pullRefusal: string | null
+  pushRefusal: string | null
+  isEncrypted: boolean
+  hasKey: boolean
+}
+
+export interface PullResult extends LocalCounts {
+  newVersionsCount: number
+  /** Submissions whose transcripts, translations or analysis changed. */
+  supplementsCount: number
+  report: string
+  /** The user stopped it before the end. */
+  isCancelled: boolean
+  isComplete: boolean
+}
+
+export type ProjectStatus = 'archived' | 'deployed' | 'draft'
+
+/** A project that submissions may be sent to. */
+export interface Target {
+  uid: string
+  name: string
+  /** Why it cannot receive them, if so. */
+  refusal: string | null
+}
+
+export interface Progress {
+  /** What is processed: the uid of a project, or the path of a file to send. */
+  uid: string
+  step: 'download' | 'decrypt' | 'send'
+  done: number
+  total: number
+}
+
+/** Everybody waits because a server is too busy. */
+export interface Pause {
+  /** Same as in `Progress`. */
+  uid: string
+  /** 0 once it is over. */
+  seconds: number
+}
+
+export interface PassphraseQuestion {
+  key: string
+  error: string | null
+}
+
+interface Events {
+  passphrase: PassphraseQuestion
+  pause: Pause
+  progress: Progress
+  warning: string
+}
+
+type Result = { data: unknown } | { error: { code: string; message: string } }
+
+declare global {
+  interface Window {
+    pywebview?: { api: Record<string, (...args: unknown[]) => Promise<Result>> }
+  }
+}
+
+/** An error that the user can understand. `code` is the name of the Python class. */
+export class CourierError extends Error {
+  constructor(
+    public code: string,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+/** Python adds `pywebview` once the page is loaded, which may be before or after this. */
+const ready = new Promise<void>((resolve) => {
+  if (window.pywebview?.api?.get_state) resolve()
+  else window.addEventListener('pywebviewready', () => resolve(), { once: true })
+})
+
+async function call<T>(method: string, ...args: unknown[]): Promise<T> {
+  await ready
+  const api = window.pywebview?.api
+  if (!api) throw new Error('The application is not connected')
+  const result = await api[method](...args)
+  if ('error' in result) throw new CourierError(result.error.code, result.error.message)
+  return result.data as T
+}
+
+export const api = {
+  addAccount: (name: string, server: string, kcUrl: string, token: string) =>
+    call<AppState>('add_account', name, server, kcUrl, token),
+  addKey: (uid: string, path: string, passphrase: string, isSaved: boolean) =>
+    call<string>('add_key', uid, path, passphrase, isSaved),
+  answerPassphrase: (passphrase: string | null, isSaved: boolean) =>
+    call<null>('answer_passphrase', passphrase, isSaved),
+  /** Stop `pull` or `push`, which returns what was done soon after. */
+  cancel: (source: string, targetUid: string | null) => call<null>('cancel', source, targetUid),
+  chooseFile: (kind: FileKind, filename?: string) => call<string | null>('choose_file', kind, filename ?? null),
+  createKey: (path: string, passphrase: string, isSaved: boolean) =>
+    call<string>('create_key', path, passphrase, isSaved),
+  encrypt: (source: string, name: string, keyName: string | null) =>
+    call<{ uid: string; name: string }>('encrypt', source, name, keyName),
+  getKeys: () => call<Key[]>('get_keys'),
+  getProjects: () => call<Project[]>('get_projects'),
+  getState: () => call<AppState>('get_state'),
+  /** `uid` is the project that is sent, if it is not a file. */
+  getTargets: (accountName: string, uid?: string) => call<Target[]>('get_targets', accountName, uid ?? null),
+  openFolder: (uid: string) => call<null>('open_folder', uid),
+  prepareEncryption: (source: string) => call<EncryptionPlan>('prepare_encryption', source),
+  preparePush: (source: string, accountName: string, targetUid: string | null) =>
+    call<PushPlan>('prepare_push', source, accountName, targetUid),
+  pull: (uid: string, isDecrypted: boolean) => call<PullResult>('pull', uid, isDecrypted),
+  push: (source: string, accountName: string, targetUid: string | null, name: string | null, options: PushOptions) =>
+    call<PushResult>('push', source, accountName, targetUid, name, options),
+  registerKey: (path: string, passphrase: string, isSaved: boolean) =>
+    call<string>('register_key', path, passphrase, isSaved),
+  removeAccount: (name: string) => call<AppState>('remove_account', name),
+  removeKey: (name: string) => call<null>('remove_key', name),
+  /** Return where the user saved it, if they did. */
+  saveErrorLog: (path: string) => call<string | null>('save_error_log', path),
+  setSupplements: (name: string, isEnabled: boolean) => call<AppState>('set_supplements', name, isEnabled),
+  setThreads: (kpiUrl: string, threads: number) => call<AppState>('set_threads', kpiUrl, threads),
+  useAccount: (name: string) => call<AppState>('use_account', name),
+}
+
+/** Listen to what Python tells by itself. Return the function that stops it. */
+export function listen<Name extends keyof Events>(name: Name, callback: (detail: Events[Name]) => void) {
+  const listener = (event: Event) => callback((event as CustomEvent<Events[Name]>).detail)
+  window.addEventListener(`courier:${name}`, listener)
+  return () => window.removeEventListener(`courier:${name}`, listener)
+}

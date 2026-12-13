@@ -44,6 +44,7 @@ The errors are also in a CSV file, with the `rootUuid` of each submission.
 - **Transcripts, translations and qualitative analysis** are left out, unless you add
   `--supplements`: it makes the transfer slower. To always send them, change the
   setting of your account with `kobo-courier accounts set my-account --supplements`.
+  The window has the same setting, and lets you choose before each transfer.
   - They all become **manual** in the other project, because KoboToolbox does not accept
     automatic ones from outside. Nothing tells anymore that a transcript was automatic,
     or that a response was generated with AI.

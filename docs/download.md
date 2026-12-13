@@ -1,7 +1,8 @@
 # Downloading submissions
 
 `kobo-courier help` explains where to start with the commands, and `kobo-courier help pull`
-gives the options of a command.
+gives the options of a command. `kobo-courier ui` opens the same application in a window: it
+shares its accounts, its keys and its [files](files.md) with the commands.
 
 ```shell
 # The API token is in KoboToolbox, under Account settings > Security. It is asked

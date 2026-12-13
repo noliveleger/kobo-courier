@@ -1,7 +1,7 @@
 # kobo-courier
 
-Download, decrypt and transfer the submissions of KoboToolbox projects, from the
-command line.
+Download, decrypt and transfer the submissions of KoboToolbox projects, from a window or
+from the command line.
 
 [ODK Briefcase](https://github.com/getodk/briefcase) was the usual way to get encrypted
 submissions out of a server and to decrypt them. It has been deprecated since 2022, and
@@ -39,12 +39,19 @@ Encrypted data is only sent encrypted, unless you ask otherwise.
 
 ## Quick start
 
-Python 3.12 or later is required:
+Python 3.12 or later is required, and Node 20 or later to compile the page of the window:
 
 ```shell
 python3 -m venv .venv
 source .venv/bin/activate  # on Windows: .venv\Scripts\activate
-pip install -e .
+pip install -e '.[ui]'
+cd frontend && npm install && npm run build && cd ..
+kobo-courier ui
+```
+
+Or with the commands only, which need neither `ui` nor Node:
+
+```shell
 kobo-courier accounts add my-account --server eu   # it asks for your API token
 kobo-courier projects
 kobo-courier pull <project uid>
@@ -80,6 +87,7 @@ application.
 | Send a ZIP file from Enketo, or a project to another account or server (command line) | Done |
 | Transcripts, translations and qualitative analysis of the submissions                 | Done |
 | Validation statuses of the submissions that are sent                                  | Done |
+| GUI: accounts, download, decrypt, send, keys, encrypt a project                       | Done |
 | Developer mode: send dummy submissions to test a form, like mockobo                   | To do |
 
 ## License

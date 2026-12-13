@@ -254,6 +254,22 @@ def test_push_to_another_account(server, monkeypatch, tmp_path):
     assert error.startswith('uuid-2,') and 'the version v9' in error
 
 
+def test_ui_uses_same_storage_as_commands(monkeypatch, tmp_path):
+    directories = []
+    monkeypatch.setattr(
+        'kobo_courier.ui.window.open_window',
+        lambda storage_dir, page_url: directories.append(storage_dir),
+    )
+    monkeypatch.delenv('KOBO_COURIER_STORAGE_DIR')
+    monkeypatch.chdir(tmp_path)
+    _invoke('ui')
+    _invoke('ui', '--storage', 'elsewhere')
+    assert directories == [
+        tmp_path.resolve() / 'storage',
+        tmp_path.resolve() / 'elsewhere',
+    ]
+
+
 def test_permissions(server, tmp_path):
     _add_account(server, 'work')
     server.asset |= {

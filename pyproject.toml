@@ -23,6 +23,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+ui = [
+    "pywebview>=6",
+]
 dev = [
     "black",
     "darker[isort]",
@@ -39,6 +42,8 @@ kobo-courier = "kobo_courier.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/kobo_courier"]
+# The page is compiled, so git ignores it
+artifacts = ["src/kobo_courier/ui/dist"]
 
 # The sections below come from KPI. Keep them in sync with its `pyproject.toml`
 
