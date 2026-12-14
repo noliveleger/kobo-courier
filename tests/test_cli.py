@@ -1,3 +1,6 @@
+import stat
+import sys
+
 import pytest
 from cryptography.hazmat.primitives.serialization import (
     BestAvailableEncryption,
@@ -118,19 +121,23 @@ def test_accounts(server):
 
 def test_key_of_project(server, tmp_path):
     _add_account(server, 'work')
-    _invoke('keys', 'create', str(tmp_path / 'right.pem'))
-    _invoke('keys', 'create', str(tmp_path / 'wrong.pem'))
-    arguments = ['keys', 'add', str(tmp_path / 'right.pem'), '--project', ASSET_UID]
+    # In the folder of the application, unless told otherwise
+    _invoke('keys', 'create', 'right')
+    _invoke('keys', 'create', 'wrong', '--path', str(tmp_path / 'wrong.pem'))
+    right_path = tmp_path / 'config/keys/right.pem'
+    if sys.platform != 'win32':
+        assert stat.S_IMODE(right_path.parent.stat().st_mode) == 0o700
+    arguments = ['keys', 'add', str(right_path), '--project', ASSET_UID]
     server.versions = {'v1': {'survey': []}}
     with pytest.raises(CourierError, match='not encrypted'):
         _invoke(*arguments)
 
-    public_key = (tmp_path / 'right-public.pem').read_text(encoding='utf-8')
+    public_key = right_path.with_name('right-public.pem').read_text(encoding='utf-8')
     server.versions['v1']['settings'] = {'public_key': public_key}
     arguments[2] = str(tmp_path / 'wrong.pem')
     with pytest.raises(CourierError, match='is not the key of the project'):
         _invoke(*arguments)
-    arguments[2] = str(tmp_path / 'right.pem')
+    arguments[2] = str(right_path)
     assert 'added for the project Survey' in _invoke(*arguments)
 
     keys = {key.name: key for key in KeyStore(tmp_path / 'config').get_all()}

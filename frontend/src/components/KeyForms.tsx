@@ -1,5 +1,5 @@
 import { Alert, Button, Checkbox, Group, PasswordInput, Stack, Text } from '@mantine/core'
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useEffect, useState } from 'react'
 import { CourierError, api } from '../api'
 import { FilePicker } from './FilePicker'
 
@@ -86,6 +86,11 @@ export function NewKeyForm({ filename, onCreated }: NewKeyFormProps) {
   const [isLoading, setIsLoading] = useState(false)
   const isRepeated = passphrase === repeatedPassphrase
 
+  // In the folder of the application, unless the user chooses another place
+  useEffect(() => {
+    api.getNewKeyPath(filename).then(setPath, (e) => setError((e as Error).message))
+  }, [filename])
+
   async function submit(event: FormEvent) {
     event.preventDefault()
     setError(undefined)
@@ -105,6 +110,7 @@ export function NewKeyForm({ filename, onCreated }: NewKeyFormProps) {
         <FilePicker
           kind='new-key'
           label='Where to save the private key'
+          description='In the folder of the application, unless you choose another place'
           path={path}
           filename={filename}
           onChange={setPath}

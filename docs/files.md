@@ -20,6 +20,11 @@ storage/<server>/<project uid>/
 └── .courier/                      hidden: what was downloaded and sent
 ```
 
+The accounts, the registered keys and the settings of the servers are in the folder
+of the application, with the keys that it creates, see
+[Encrypted projects](encryption.md). The API tokens and the passphrases are in the
+keyring of the system, never in a file.
+
 The folder of a submission holds nothing but `submission.xml` and its attachments,
 like in the ZIP file that Enketo exports.
 

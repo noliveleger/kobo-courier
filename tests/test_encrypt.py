@@ -1,5 +1,7 @@
 import stat
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import httpx
 import keyring
@@ -64,6 +66,38 @@ def test_create_key(tmp_path):
     public_key = get_public_key_path(path).read_text(encoding='utf-8')
     assert normalize_public_key(public_key) == key.public_key
     assert KeyStore(tmp_path / 'config').find(public_key) == key
+
+
+def test_new_key_goes_to_folder_of_application(tmp_path):
+    key_store = KeyStore(tmp_path / 'config')
+    key = key_store.create(name='survey')
+    assert key.path == str(tmp_path / 'config/keys/survey.pem')
+    assert get_public_key_path(Path(key.path)).exists()
+    with pytest.raises(KeyStoreError, match='already called'):
+        key_store.create(name='survey')
+    # Another file has the name
+    (tmp_path / 'config/keys/other.pem').write_text('precious', encoding='utf-8')
+    key = key_store.create(name='other')
+    assert key.path == str(tmp_path / 'config/keys/other-2.pem')
+    with pytest.raises(KeyStoreError, match='needs a name'):
+        key_store.create()
+
+
+def test_keys_are_registered_by_several_threads(tmp_path):
+    key = KeyStore(tmp_path / 'config').create(tmp_path / 'key.pem')
+
+    def _link(number):
+        url = f'https://kf.example.org/a{number}'
+        KeyStore(tmp_path / 'config').link(key.public_key, url, f'Survey {number}')
+
+    with ThreadPoolExecutor(8) as executor:
+        list(executor.map(_link, range(40)))
+    key_store = KeyStore(tmp_path / 'config')
+    assert len(key_store.find(key.public_key).projects) == 40
+    # Nothing is left of the files that were written
+    assert sorted(path.name for path in (tmp_path / 'config').iterdir()) == [
+        'keys.json'
+    ]
 
 
 def test_load_key(tmp_path):

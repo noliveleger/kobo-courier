@@ -4,7 +4,8 @@ from pathlib import Path
 from typing import Any
 
 from kobo_courier.exceptions import CourierError
-from kobo_courier.paths import get_config_dir
+from kobo_courier.keys import KeyStore
+from kobo_courier.paths import get_config_dir, make_private_dir
 from kobo_courier.ui.bridge import Bridge
 from kobo_courier.ui.constants import FILE_TYPES, ICON_PATH, PAGE_PATH, SAVED_FILES
 
@@ -30,7 +31,11 @@ def open_window(storage_dir: Path, page_url: str | None = None) -> None:
         )
 
     def _choose_file(kind: str, filename: str | None) -> str | None:
-        if directory := SAVED_FILES.get(kind):
+        if kind == 'new-key':
+            directory = make_private_dir(KeyStore(get_config_dir()).directory)
+        else:
+            directory = SAVED_FILES.get(kind)
+        if directory:
             paths = window.create_file_dialog(
                 webview.FileDialog.SAVE,
                 directory=str(directory if directory.is_dir() else Path.home()),

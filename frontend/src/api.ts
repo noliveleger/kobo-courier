@@ -193,6 +193,7 @@ export const api = {
   /** Stop `pull` or `push`, which returns what was done soon after. */
   cancel: (source: string, targetUid: string | null) => call<null>('cancel', source, targetUid),
   chooseFile: (kind: FileKind, filename?: string) => call<string | null>('choose_file', kind, filename ?? null),
+  getNewKeyPath: (filename: string) => call<string>('get_new_key_path', filename),
   createKey: (path: string, passphrase: string, isSaved: boolean) =>
     call<string>('create_key', path, passphrase, isSaved),
   encrypt: (source: string, name: string, keyName: string | null) =>

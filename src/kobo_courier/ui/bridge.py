@@ -190,6 +190,14 @@ class Bridge:
         return self._choose_file(kind, filename)
 
     @exposed
+    def get_new_key_path(self, filename: str) -> str:
+        """
+        Return where to create a key, if the user does not choose another place.
+        """
+
+        return str(self._keys.get_new_path(Path(filename).stem))
+
+    @exposed
     def create_key(self, path: str, passphrase: str, is_saved: bool) -> str:
         """
         Create a private key with its public key, and return its name.

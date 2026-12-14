@@ -16,5 +16,6 @@ ICON_PATH = Path(__file__).with_name(
     'icon.ico' if sys.platform == 'win32' else 'icon.png'
 )
 PAGE_PATH = Path(__file__).parent / 'dist/index.html'
-# `{kind of new file: folder to suggest}`
-SAVED_FILES = {'error-log': Path.home() / 'Downloads', 'new-key': Path.home()}
+# `{kind of new file: folder to suggest}`. A new key goes to the folder of the
+# application, see `KeyStore.directory`
+SAVED_FILES = {'error-log': Path.home() / 'Downloads'}

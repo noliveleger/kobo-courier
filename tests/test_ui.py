@@ -1,6 +1,7 @@
 import csv
 import json
 import zipfile
+from pathlib import Path
 
 import httpx
 import pytest
@@ -331,9 +332,11 @@ def test_push_export(bridge, destination_server, tmp_path):
 
 
 def test_encrypt(bridge, server, tmp_path):
-    key_name = _get_data(bridge.create_key(str(tmp_path / 'new.pem'), 'secret', True))
+    path = _get_data(bridge.get_new_key_path('new.pem'))
+    assert path == str(tmp_path / 'config/keys/new.pem')
+    key_name = _get_data(bridge.create_key(path, 'secret', True))
     assert [key['name'] for key in _get_data(bridge.get_keys())] == [key_name]
-    error = bridge.create_key(str(tmp_path / 'new.pem'), '', False)['error']
+    error = bridge.create_key(path, '', False)['error']
     assert error['code'] == 'KeyStoreError'
 
     server.asset.update(has_deployment=False, content={'survey': [], 'settings': {}})
@@ -348,7 +351,8 @@ def test_encrypt(bridge, server, tmp_path):
 
     _get_data(bridge.remove_key(key_name))
     assert _get_data(bridge.get_keys()) == []
-    assert (tmp_path / 'new.pem').exists()
+    # Its file is left untouched
+    assert Path(path).exists()
 
 
 def _get_data(result):

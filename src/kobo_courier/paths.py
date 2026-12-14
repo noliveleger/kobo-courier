@@ -1,12 +1,19 @@
 import ctypes
+import json
 import os
 import stat
 import sys
+import tempfile
+import threading
 from pathlib import Path
+from typing import Any
 
 import platformdirs
 
 from kobo_courier.constants import APP_NAME, FORBIDDEN_CHARACTERS_RE
+
+# The threads of the window change the same files of the configuration
+CONFIG_LOCK = threading.RLock()
 
 
 def get_config_dir() -> Path:
@@ -42,6 +49,26 @@ def make_hidden_dir(path: Path) -> Path:
             attributes = path.stat().st_file_attributes | stat.FILE_ATTRIBUTE_HIDDEN
             ctypes.windll.kernel32.SetFileAttributesW(str(path), attributes)
     return path
+
+
+def write_config_file(path: Path, data: Any) -> None:
+    """
+    Write a file of the configuration at once: whoever reads it at the same time
+    gets the previous content or the new one, never a part of it.
+    """
+
+    make_private_dir(path.parent)
+    # Readable by the current user only
+    descriptor, temporary_path = tempfile.mkstemp(
+        dir=path.parent, prefix=f'.{path.name}.', suffix='.tmp'
+    )
+    try:
+        with os.fdopen(descriptor, 'w', encoding='utf-8') as file:
+            json.dump(data, file, indent=2)
+        os.replace(temporary_path, path)
+    except BaseException:
+        Path(temporary_path).unlink(missing_ok=True)
+        raise
 
 
 def make_private_dir(path: Path) -> Path:

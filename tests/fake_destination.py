@@ -39,8 +39,11 @@ class FakeDestination:
         }
         # `{uid: feature}`, `None` for a server that does not know them
         self.advanced_features = {}
-        # Answers to give before the real ones to the submissions
+        # Answers to give before the real ones to the submissions, the deployments
+        # and the files of the form
         self.failures = []
+        self.deployment_failures = []
+        self.file_failures = []
         self.dates_count = 0
         self.file_descriptions = []
         self.form_media = {}
@@ -105,6 +108,10 @@ class FakeDestination:
                 self.asset |= json.loads(request.content)
                 self.asset['version_id'] = 'draft'
             return httpx.Response(200, json=self.asset)
+        if path == '/deployment/' and self.deployment_failures:
+            return self.deployment_failures.pop(0)
+        if path == '/files/' and self.file_failures:
+            return self.file_failures.pop(0)
         if path == '/deployment/':
             assert (request.method == 'PATCH') == self.asset['has_deployment']
             self.deploy(self.asset['content'])
@@ -142,6 +149,12 @@ class FakeDestination:
             ]
             files[parts['content'][0]] = parts['content'][1]
             self.file_descriptions.append(parts['description'][1].decode())
+            self.asset.setdefault('files', []).append(
+                {
+                    'file_type': parts['file_type'][1].decode(),
+                    'metadata': json.loads(parts['metadata'][1]),
+                }
+            )
             return httpx.Response(201, json={})
         if path == '/versions/':
             results = [{'uid': uid} for uid in reversed(self.versions)]

@@ -13,7 +13,17 @@ kobo-courier encrypt <project uid>
 The command asks which keys to use, unless `--key`, `--public-key`,
 `--private-key` or `--new-key` tell it, then deploys the project. The XLSForm is not
 changed: what is encrypted is the data. A form that already has a public key keeps
-it. `kobo-courier keys create` only creates the keys.
+it. `kobo-courier keys create <name>` only creates the keys.
+
+The keys that the application creates go to its folder, unless you choose another
+place, e.g. an encrypted USB drive with `--path`:
+
+- macOS: `~/Library/Application Support/kobo-courier/keys`
+- Windows: `%LOCALAPPDATA%\kobo-courier\keys`
+- Linux: `~/.config/kobo-courier/keys`
+
+`KOBO_COURIER_CONFIG_DIR` changes this folder. **Keep a copy of each private key
+somewhere else**: if this folder is lost, so is the data.
 
 Each project can have its own key. The form holds the public one, which tells the
 application which private key to use, and `kobo-courier keys list` shows the projects

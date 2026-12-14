@@ -13,6 +13,18 @@ FILE_ERROR_STATUS_CODES = SERVER_FAILURE_STATUS_CODES | {400, 403, 404, 410}
 # It cannot list these submissions. They are for the next pull
 LIST_ERROR_STATUS_CODES = SERVER_FAILURE_STATUS_CODES | {400}
 
+# The server refuses this file of the form, or failed on it. `push_project()` tries
+# again
+PROJECT_FILE_ERROR_STATUS_CODES = SERVER_FAILURE_STATUS_CODES | {400, 413}
+ADDED_PROJECT_FILES_MESSAGE = (
+    'Added to the project, which did not have them. Redeploy it in KoboToolbox: '
+    'Collect and Enketo only get them then'
+)
+FAILED_PROJECT_FILES_MESSAGE = (
+    'Files of the form or the map that the project could not get. Add them in its '
+    'settings'
+)
+
 # The server refuses this submission, but may accept the next ones. Any other
 # error stops everything
 SUBMISSION_ERROR_STATUS_CODES = frozenset({400, 413})

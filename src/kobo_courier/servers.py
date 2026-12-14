@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 from kobo_courier.constants import DEFAULT_THREADS
-from kobo_courier.paths import make_private_dir
+from kobo_courier.paths import CONFIG_LOCK, write_config_file
 
 
 class ServerStore:
@@ -23,10 +23,10 @@ class ServerStore:
         return self._load().get(kpi_url, {}).get('threads', DEFAULT_THREADS)
 
     def set_threads(self, kpi_url: str, threads: int) -> None:
-        servers = self._load()
-        servers[kpi_url] = {**servers.get(kpi_url, {}), 'threads': threads}
-        make_private_dir(self._path.parent)
-        self._path.write_text(json.dumps(servers, indent=2), encoding='utf-8')
+        with CONFIG_LOCK:
+            servers = self._load()
+            servers[kpi_url] = {**servers.get(kpi_url, {}), 'threads': threads}
+            write_config_file(self._path, servers)
 
     def _load(self) -> dict[str, dict]:
         try:

@@ -21,7 +21,12 @@ from kobo_courier.exceptions import (
     KeyStoreError,
     PassphraseError,
 )
-from kobo_courier.paths import make_private_dir
+from kobo_courier.paths import (
+    CONFIG_LOCK,
+    make_private_dir,
+    sanitize_filename,
+    write_config_file,
+)
 
 
 @dataclass(frozen=True)
@@ -53,6 +58,8 @@ class KeyStore:
 
     def __init__(self, config_dir: Path):
         self._path = config_dir / 'keys.json'
+        # Where the keys that the application creates go, unless the user chooses
+        self.directory = config_dir / 'keys'
 
     def add(
         self,
@@ -67,48 +74,71 @@ class KeyStore:
         `public_key`.
         """
 
-        try:
-            pem = path.read_bytes()
-        except OSError as e:
-            raise KeyStoreError(f'{path} cannot be read: {e.strerror}') from e
+        with CONFIG_LOCK:
+            try:
+                pem = path.read_bytes()
+            except OSError as e:
+                raise KeyStoreError(f'{path} cannot be read: {e.strerror}') from e
 
-        private_key = load_private_key(pem, passphrase)
-        key = RegisteredKey(
-            name=name or path.stem,
-            path=str(path.resolve()),
-            public_key=get_public_key_text(private_key.public_key()),
-        )
-        if public_key and key.public_key != normalize_public_key(public_key):
-            raise KeyMismatchError(f'{path} does not belong with this public key')
-        if previous_key := self.find(key.public_key):
-            key = replace(key, projects=previous_key.projects)
-        others = [k for k in self.get_all() if k.public_key != key.public_key]
-        if any(other.name == key.name for other in others):
-            raise KeyStoreError(f'Another key is already called {key.name!r}')
-        self._save([*others, key])
-        return key
+            private_key = load_private_key(pem, passphrase)
+            key = RegisteredKey(
+                name=name or path.stem,
+                path=str(path.resolve()),
+                public_key=get_public_key_text(private_key.public_key()),
+            )
+            if public_key and key.public_key != normalize_public_key(public_key):
+                raise KeyMismatchError(f'{path} does not belong with this public key')
+            if previous_key := self.find(key.public_key):
+                key = replace(key, projects=previous_key.projects)
+            others = [k for k in self.get_all() if k.public_key != key.public_key]
+            if any(other.name == key.name for other in others):
+                raise KeyStoreError(f'Another key is already called {key.name!r}')
+            self._save([*others, key])
+            return key
 
     def create(
-        self, path: Path, name: str | None = None, passphrase: str | None = None
+        self,
+        path: Path | None = None,
+        name: str | None = None,
+        passphrase: str | None = None,
     ) -> RegisteredKey:
         """
-        Create a private key at `path`, with its public key next to it, and
-        register it. An existing file is never replaced.
+        Create a private key at `path`, or in the folder of the application, with its
+        public key next to it, and register it. An existing file is never replaced.
         """
 
-        name = name or path.stem
-        if any(key.name == name for key in self.get_all()):
-            raise KeyStoreError(f'Another key is already called {name!r}')
+        with CONFIG_LOCK:
+            if path is None:
+                if not name:
+                    raise KeyStoreError('A new key needs a name')
+                path = self.get_new_path(name)
+            name = name or path.stem
+            if any(key.name == name for key in self.get_all()):
+                raise KeyStoreError(f'Another key is already called {name!r}')
 
-        private_pem, public_pem = generate_key_pair(passphrase)
-        public_key_path = get_public_key_path(path)
-        if public_key_path.exists():
-            raise KeyStoreError(f'{public_key_path} already exists')
-        if not path.parent.exists():
-            make_private_dir(path.parent)
-        _write_new_file(path, private_pem, 0o600)
-        _write_new_file(public_key_path, public_pem, 0o644)
-        return self.add(path, name, passphrase)
+            private_pem, public_pem = generate_key_pair(passphrase)
+            public_key_path = get_public_key_path(path)
+            if public_key_path.exists():
+                raise KeyStoreError(f'{public_key_path} already exists')
+            if not path.parent.exists():
+                make_private_dir(path.parent)
+            _write_new_file(path, private_pem, 0o600)
+            _write_new_file(public_key_path, public_pem, 0o644)
+            return self.add(path, name, passphrase)
+
+    def get_new_path(self, name: str) -> Path:
+        """
+        Return where a key called `name` would be created in the folder of the
+        application: a file that does not exist yet.
+        """
+
+        stem = sanitize_filename(name) or 'private-key'
+        path = self.directory / f'{stem}.pem'
+        number = 2
+        while path.exists() or get_public_key_path(path).exists():
+            path = self.directory / f'{stem}-{number}.pem'
+            number += 1
+        return path
 
     def find(self, public_key: str) -> RegisteredKey | None:
         public_key = normalize_public_key(public_key)
@@ -126,11 +156,14 @@ class KeyStore:
         Remember that a project uses the key, if it is registered.
         """
 
-        key = self.find(public_key)
-        if key is None or key.projects.get(project_url) == project_name:
-            return
-        linked_key = replace(key, projects={**key.projects, project_url: project_name})
-        self._save([linked_key if k == key else k for k in self.get_all()])
+        with CONFIG_LOCK:
+            key = self.find(public_key)
+            if key is None or key.projects.get(project_url) == project_name:
+                return
+            linked_key = replace(
+                key, projects={**key.projects, project_url: project_name}
+            )
+            self._save([linked_key if k == key else k for k in self.get_all()])
 
     def load(
         self, key: RegisteredKey, get_passphrase: Callable[[RegisteredKey], str]
@@ -164,14 +197,15 @@ class KeyStore:
         Forget the key and its passphrase. Its file is left untouched.
         """
 
-        keys = self.get_all()
-        others = [k for k in keys if k.name != name]
-        if len(others) == len(keys):
-            raise KeyStoreError(f'There is no key called {name!r}')
-        for key in keys:
-            if key.name == name:
-                _delete_passphrase(key)
-        self._save(others)
+        with CONFIG_LOCK:
+            keys = self.get_all()
+            others = [k for k in keys if k.name != name]
+            if len(others) == len(keys):
+                raise KeyStoreError(f'There is no key called {name!r}')
+            for key in keys:
+                if key.name == name:
+                    _delete_passphrase(key)
+            self._save(others)
 
     def save_passphrase(self, key: RegisteredKey, passphrase: str) -> None:
         """
@@ -187,10 +221,7 @@ class KeyStore:
             ) from e
 
     def _save(self, keys: list[RegisteredKey]) -> None:
-        make_private_dir(self._path.parent)
-        self._path.write_text(
-            json.dumps([asdict(key) for key in keys], indent=2), encoding='utf-8'
-        )
+        write_config_file(self._path, [asdict(key) for key in keys])
 
 
 def get_fingerprint(public_key: str) -> str:

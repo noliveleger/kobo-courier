@@ -33,6 +33,7 @@ from kobo_courier.keys import KeyStore, RegisteredKey
 from kobo_courier.parallel import map_in_threads
 from kobo_courier.paths import make_private_dir
 from kobo_courier.services.constants import (
+    ADDED_PROJECT_FILES_MESSAGE,
     CARRY_ON_MESSAGE,
     DISABLED_REFUSAL,
     DRAFTS_MESSAGE,
@@ -44,6 +45,7 @@ from kobo_courier.services.constants import (
     EDITED_REFUSED_MESSAGE,
     EDITED_TWICE_MESSAGE,
     ERROR_MESSAGES,
+    FAILED_PROJECT_FILES_MESSAGE,
     FORCED_VERSION_MESSAGE,
     LOST_HISTORY_MESSAGE,
     LOST_SUBMISSIONS_MESSAGE,
@@ -53,6 +55,7 @@ from kobo_courier.services.constants import (
     NOT_ALL_FILES_MESSAGE,
     OTHER_VERSION_MESSAGE,
     PAIRED_DATA_MESSAGE,
+    PROJECT_FILE_ERROR_STATUS_CODES,
     REPLACED_STATUS_CODES,
     SERVER_FAILURE_STATUS_CODES,
     SUBMISSION_ERROR_STATUS_CODES,
@@ -259,8 +262,8 @@ def create_copy(
     Create a project that will receive the form and the submissions of `store`,
     and return its uid.
 
-    It holds the files that the form uses, but `push_project()` deploys the
-    versions of the form.
+    It holds the files that the form and the map use, but `push_project()` deploys
+    the versions of the form.
     """
 
     project = store.get_project()
@@ -269,12 +272,18 @@ def create_copy(
     asset_uid = client.create_project(name or project['name'], project['settings'])
     store.add_copy(f'{client.url}/{asset_uid}')
     files = [item for item in store.get_project_files().items() if _is_available(*item)]
-    # Nothing uploads them later, so the user cannot stop it
-    results = map_in_threads(
-        lambda item: client.upload_project_file(asset_uid, item[1], item[0]),
-        files,
-        threads,
-    )
+
+    def _upload(item: tuple[Path, dict]) -> None:
+        path, file = item
+        try:
+            client.upload_project_file(asset_uid, file, path)
+        except ApiError as e:
+            if e.status_code not in PROJECT_FILE_ERROR_STATUS_CODES:
+                raise
+            # `push_project()` tries again
+
+    # Better before the first deployment, so the user cannot stop it
+    results = map_in_threads(_upload, files, threads)
     for done, _ in enumerate(results, start=1):
         if on_progress:
             on_progress(done, len(files))
@@ -308,13 +317,16 @@ def get_missing_versions(store: ProjectStore, destination: Destination) -> list[
         )
         copied_versions[missing_versions.pop(0)['uid']] = deployed_uid
 
+    if not missing_versions:
+        return missing_versions
     last_copies = [
         copied_versions[v['uid']] for v in versions if v['uid'] in copied_versions
     ]
-    if missing_versions and (
-        last_copies[-1:] != [deployed_uid]
-        or destination.asset['version_id'] != deployed_uid
-    ):
+    # The last attempt may have changed the form, then failed to deploy it
+    is_draft_ours = destination.asset['version_id'] == deployed_uid or get_structure(
+        destination.asset['content']
+    ) == get_structure(missing_versions[0]['content'])
+    if last_copies[-1:] != [deployed_uid] or not is_draft_ours:
         raise CourierError(
             f'The form of {destination.name!r} was changed there, so the new versions '
             'of the original one cannot be deployed over it'
@@ -470,26 +482,35 @@ def push_project(
             entry.id in deliveries and entry.id not in replaced_uuids
         ):
             continue
-        version_uid = _get_version_to_wait_for(
-            store, destination, entry, missing_versions, bool(public_key)
-        )
+        try:
+            version_uid = _get_version_to_wait_for(
+                store, destination, entry, missing_versions, bool(public_key)
+            )
+        except (OSError, SubmissionError) as e:
+            report.failed[entry.folder] = _describe_local_error(e)
+            continue
         steps.setdefault(version_uid, []).append(entry)
 
     available_ids = set(deliveries)
     counter = FailureCounter()
 
     def _send_entry(entry: SubmissionEntry) -> None:
-        if entry.id in existing_ids and sender.has_files(
-            entry.root_uuid, _get_file_names(store, entry)
-        ):
-            # Sent from elsewhere. Otherwise, the server adds the files it lacks
-            sender.add_unchanged()
-            if not entry.missing_files:
-                store.add_delivery(destination.key, entry, entry.uuid)
-            available_ids.add(entry.id)
+        try:
+            if entry.id in existing_ids and sender.has_files(
+                entry.root_uuid, _get_file_names(store, entry)
+            ):
+                # Sent from elsewhere. Otherwise, the server adds the files it lacks
+                sender.add_unchanged()
+                if not entry.missing_files:
+                    store.add_delivery(destination.key, entry, entry.uuid)
+                available_ids.add(entry.id)
+                counter.add(False)
+                return
+            submission = _get_outgoing_submission(store, entry, sender)
+        except (OSError, DecryptionError, SubmissionError) as e:
+            report.failed[entry.folder] = _describe_local_error(e)
             counter.add(False)
             return
-        submission = _get_outgoing_submission(store, entry, sender)
         if replaced_uuid := replaced_uuids.get(entry.id):
             # Before the request: its answer may never come
             store.add_edit(destination.key, entry, replaced_uuid)
@@ -534,6 +555,8 @@ def push_project(
     done = 0
     _add_done(0)
     try:
+        if store.is_copy(destination.key):
+            _add_project_files(store, destination, report, threads, missing_versions)
         for version in [None, *missing_versions]:
             if version:
                 cancellation = destination.kpi.cancellation
@@ -546,21 +569,19 @@ def push_project(
                 sender.version_uids = match_versions(store, destination)
             for _ in map_in_threads(_send_entry, step_entries, threads):
                 _add_done()
-        send_statuses(
-            store,
-            destination,
-            _get_available(status_entries),
-            report.statuses,
-            _add_done,
-        )
-        supplement_entries = _get_available(supplement_entries)
+        available_entries = _get_available(status_entries)
+        # The others were counted in the total, but are left out
+        _add_done(len(status_entries) - len(available_entries))
+        send_statuses(store, destination, available_entries, report.statuses, _add_done)
+        available_entries = _get_available(supplement_entries)
+        _add_done(len(supplement_entries) - len(available_entries))
         if supplement_sender and supplement_sender.prepare(
-            supplement_entries, bool(public_key)
+            available_entries, bool(public_key)
         ):
-            for _ in map_in_threads(
-                supplement_sender.send, supplement_entries, threads
-            ):
+            for _ in map_in_threads(supplement_sender.send, available_entries, threads):
                 _add_done()
+        else:
+            _add_done(len(available_entries))
     except ApiError as e:
         report.interruption = str(e)
     except CancelledError:
@@ -629,8 +650,8 @@ class _Sender:
         try:
             with self._store.staging_dir() as staging_dir:
                 is_new, uuid = self._send(submission, staging_dir)
-        except (DecryptionError, SubmissionError) as e:
-            self.report.failed[submission.name] = str(e)
+        except (OSError, DecryptionError, SubmissionError) as e:
+            self.report.failed[submission.name] = _describe_local_error(e)
             if isinstance(e, ServerFailureError):
                 self.server_failures.add(submission.name)
             return None
@@ -858,8 +879,8 @@ def _copy_version(
         for row in version['content'].get('survey') or []
     ]
     settings = get_settings(version)
-    if settings.get('public_key'):
-        # The original one belongs to the other server
+    if settings.get('public_key') or settings.get('submission_url'):
+        # The original one belongs to the other server, which would get the data
         settings = {**settings, 'submission_url': f'{kc_url}/submission'}
     copy_uid = destination.deploy_version(
         {**version['content'], 'settings': settings, 'survey': survey}
@@ -894,6 +915,57 @@ def _get_outgoing_submission(
         files=envelope.get_decrypted_filenames(),
         is_encrypted=False,
     )
+
+
+def _add_project_files(
+    store: ProjectStore,
+    destination: Destination,
+    report: PushReport,
+    threads: int,
+    missing_versions: list[dict],
+) -> None:
+    """
+    Add to a copy the files of the form and the layers of the map that it does not
+    have: one may have failed when it was created, or the original got more since.
+    """
+
+    current_files = {
+        (file['file_type'], file['metadata'].get('filename'))
+        for file in destination.asset.get('files') or []
+    }
+    files = [
+        (path, file)
+        for path, file in store.get_project_files().items()
+        if _is_available(path, file)
+        and (file['file_type'], file['metadata']['filename']) not in current_files
+    ]
+    lock = threading.Lock()
+
+    def _upload(item: tuple[Path, dict]) -> None:
+        path, file = item
+        try:
+            destination.kpi.upload_project_file(destination.asset_uid, file, path)
+        except ApiError as e:
+            if e.status_code not in PROJECT_FILE_ERROR_STATUS_CODES:
+                raise
+            with lock:
+                report.warn(
+                    FAILED_PROJECT_FILES_MESSAGE, file['metadata']['filename'], str(e)
+                )
+            return
+        if not missing_versions:
+            # A deployment gives them to Collect and Enketo
+            with lock:
+                report.warn(ADDED_PROJECT_FILES_MESSAGE, file['metadata']['filename'])
+
+    for _ in map_in_threads(_upload, files, threads):
+        pass
+
+
+def _describe_local_error(error: Exception) -> str:
+    if isinstance(error, OSError):
+        return f'its files cannot be read: {error}'
+    return str(error)
 
 
 def _get_file_names(store: ProjectStore, entry: SubmissionEntry) -> set[str]:
@@ -1029,7 +1101,9 @@ def _get_version_to_wait_for(
         return None
     last_uid = missing_versions[-1]['uid']
     if not entry.files or entry.is_encrypted or is_destination_encrypted:
-        # Nothing is ever deleted from an encrypted submission
+        # Nothing is ever deleted from an encrypted submission. One that was encrypted
+        # is never edited either, even once decrypted: the version that it was
+        # collected with has all its questions
         return last_uid
 
     # Newest first

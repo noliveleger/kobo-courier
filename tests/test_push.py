@@ -123,6 +123,143 @@ def test_copy_keeps_versions(server, store, key_store, destination_server):
     assert _get_sent(destination_server, 'uuid-2').findtext('__version__') == 'd3'
 
 
+def test_copy_sends_its_data_to_its_own_server(
+    server, store, key_store, destination_server
+):
+    """
+    The form of the original may say where Collect sends the data.
+    """
+
+    for content in server.versions.values():
+        content['settings'] = {'submission_url': 'https://kc.original.org/submission'}
+    _pull(server, store, key_store)
+    _send_to_copy(store, key_store, destination_server)
+    assert {
+        content['settings']['submission_url']
+        for content in destination_server.versions.values()
+    } == {f'{KC_URL}/submission'}
+    assert not destination_server.asset['deployment__encrypted']
+
+
+def test_interrupted_deployment_is_carried_on(
+    server, store, key_store, destination_server
+):
+    _pull(server, store, key_store)
+    _send_to_copy(store, key_store, destination_server)
+    server.versions = {'v4': _form('photo_d'), **server.versions}
+    server.add_submission(1, 'uuid-1', _xml('uuid-1', 'v4'))
+    _pull(server, store, key_store)
+
+    # The form is changed, then the server fails to deploy it
+    destination_server.deployment_failures = [httpx.Response(500)]
+    assert _send(store, key_store, destination_server).interruption
+    assert destination_server.asset['version_id'] == 'draft'
+    report = _send(store, key_store, destination_server)
+    assert (report.copied_versions, report.sent, report.is_complete) == (1, 1, True)
+    assert _get_sent(destination_server, 'uuid-1').findtext('__version__') == 'd4'
+
+    # Somebody else changes the form without deploying it
+    destination_server.asset |= {'content': _form('other'), 'version_id': 'draft'}
+    server.versions = {'v5': _form('photo_e'), **server.versions}
+    _pull(server, store, key_store)
+    with pytest.raises(CourierError, match='was changed there'):
+        _send(store, key_store, destination_server)
+
+
+def test_files_of_project_are_added_to_copy(
+    server, store, key_store, destination_server
+):
+    server.asset['files'] = [_get_project_file('f1', 'form_media', 'logo.png')]
+    server.form_media['f1'] = b'logo'
+    _pull(server, store, key_store)
+    # It fails when the copy is created, the push that follows adds it
+    destination_server.file_failures = [httpx.Response(500)]
+    report = _send_to_copy(store, key_store, destination_server)
+    assert (report.warnings, destination_server.form_media) == (
+        {},
+        {'logo.png': b'logo'},
+    )
+
+    # The original gets a layer, and no new version: it has to be deployed again
+    server.asset['files'].append(
+        _get_project_file('f2', 'map_layer', 'villages.geojson')
+    )
+    server.form_media['f2'] = b'villages'
+    _pull(server, store, key_store)
+    report = _send(store, key_store, destination_server)
+    assert destination_server.map_layers == {'villages.geojson': b'villages'}
+    assert 'Redeploy it in KoboToolbox' in str(report)
+    assert _send(store, key_store, destination_server).warnings == {}
+
+    server.asset['files'].append(_get_project_file('f3', 'form_media', 'list.csv'))
+    server.form_media['f3'] = b'list'
+    _pull(server, store, key_store)
+    destination_server.file_failures = [httpx.Response(400, json={'detail': 'No'})]
+    report = _send(store, key_store, destination_server)
+    assert 'could not get' in str(report) and 'list.csv' in str(report)
+
+
+def test_unreadable_submission_is_left_out(
+    server, store, key_store, destination_server
+):
+    server.versions = {'v1': _form('photo_a')}
+    for submission_id in (1, 2, 3):
+        uuid = f'uuid-{submission_id}'
+        xml = _xml(uuid, 'v1', photo_a='a.jpg')
+        server.add_submission(submission_id, uuid, xml, {'a.jpg': b'a'})
+    _pull(server, store, key_store)
+    first_entry, second_entry, _ = store.get_entries()
+    (store.get_submission_dir(first_entry) / 'submission.xml').write_text('<broken')
+    (store.get_submission_dir(second_entry) / 'a.jpg').unlink()
+
+    report = _send_to_copy(store, key_store, destination_server)
+    assert (report.sent, report.interruption) == (1, None)
+    assert 'submission.xml cannot be read' in report.failed['uuid-1']
+    assert 'its files cannot be read' in report.failed['uuid-2']
+
+
+def test_progress_reaches_the_end(server, store, key_store, destination_server):
+    _add_submissions(server, 3)
+    for submission, _ in server.submissions.values():
+        submission['_validation_status'] = {'uid': 'validation_status_approved'}
+    _pull(server, store, key_store)
+    # Another version of the first one is there
+    destination_server.submissions['uuid:theirs'] = {
+        'xml': b'<other/>',
+        'files': {},
+        'root_uuid': 'uuid:uuid-1',
+    }
+    progress = []
+
+    def _on_progress(done, total):
+        progress.append((done, total))
+
+    report = _send_to_copy(
+        store, key_store, destination_server, on_progress=_on_progress
+    )
+    assert (report.sent, report.statuses.sent) == (2, 2)
+    # Two submissions and three statuses, one of them left out
+    done, total = progress[-1]
+    assert done == total == 5
+
+    # The account cannot validate them anymore
+    server.submissions[2][0]['_validation_status'] = {}
+    _pull(server, store, key_store)
+    destination_server.asset |= {
+        'owner__username': 'bob',
+        'effective_permissions': [
+            {'codename': 'view_submissions'},
+            {'codename': 'add_submissions'},
+        ],
+    }
+    progress.clear()
+    report = _send(store, key_store, destination_server, on_progress=_on_progress)
+    assert report.statuses.refusal
+    # The one that changed, and the one of the first submission, still left out
+    done, total = progress[-1]
+    assert done == total == 2
+
+
 def test_copy_gets_new_versions(server, store, key_store, destination_server):
     _pull(server, store, key_store)
     _send_to_copy(store, key_store, destination_server)
@@ -999,6 +1136,15 @@ def _form(*photos, public_key=None):
             if public_key
             else {}
         ),
+    }
+
+
+def _get_project_file(uid, file_type, filename):
+    return {
+        'uid': uid,
+        'file_type': file_type,
+        'description': 'default',
+        'metadata': {'filename': filename},
     }
 
 

@@ -10,7 +10,7 @@ import keyring.errors
 
 from kobo_courier.constants import APP_NAME, TOKEN_VARIABLE
 from kobo_courier.exceptions import AccountError
-from kobo_courier.paths import make_private_dir
+from kobo_courier.paths import CONFIG_LOCK, write_config_file
 
 
 @dataclass(frozen=True)
@@ -56,15 +56,16 @@ class AccountStore:
                 f'The API token could not be saved in the system keyring ({e}). Set '
                 f'the {_get_token_variable(account)} environment variable instead'
             ) from e
-        accounts = {a.name: a for a in self.get_all()}
-        # Adding it again only replaces its token and its addresses
-        previous = accounts.get(account.name, account)
-        accounts[account.name] = replace(
-            account,
-            is_current=previous.is_current or not accounts,
-            sends_supplements=previous.sends_supplements,
-        )
-        self._save(list(accounts.values()))
+        with CONFIG_LOCK:
+            accounts = {a.name: a for a in self.get_all()}
+            # Adding it again only replaces its token and its addresses
+            previous = accounts.get(account.name, account)
+            accounts[account.name] = replace(
+                account,
+                is_current=previous.is_current or not accounts,
+                sends_supplements=previous.sends_supplements,
+            )
+            self._save(list(accounts.values()))
         return accounts[account.name]
 
     def get(self, name: str | None = None) -> Account:
@@ -115,13 +116,14 @@ class AccountStore:
         return token
 
     def remove(self, name: str) -> None:
-        account = self.get(name)
-        try:
-            keyring.delete_password(APP_NAME, account.name)
-        except keyring.errors.KeyringError:
-            # It may have been deleted from the keyring already
-            pass
-        self._save([a for a in self.get_all() if a.name != name])
+        with CONFIG_LOCK:
+            account = self.get(name)
+            try:
+                keyring.delete_password(APP_NAME, account.name)
+            except keyring.errors.KeyringError:
+                # It may have been deleted from the keyring already
+                pass
+            self._save([a for a in self.get_all() if a.name != name])
 
     def set_supplements(self, name: str, is_enabled: bool) -> Account:
         """
@@ -129,30 +131,28 @@ class AccountStore:
         their translations and their analysis, and return the account.
         """
 
-        self.get(name)
-        self._save(
-            [
-                replace(a, sends_supplements=is_enabled) if a.name == name else a
-                for a in self.get_all()
-            ]
-        )
-        return self.get(name)
+        with CONFIG_LOCK:
+            self.get(name)
+            self._save(
+                [
+                    replace(a, sends_supplements=is_enabled) if a.name == name else a
+                    for a in self.get_all()
+                ]
+            )
+            return self.get(name)
 
     def use(self, name: str) -> Account:
         """
         Make an account the current one, and return it.
         """
 
-        self.get(name)
-        self._save([replace(a, is_current=a.name == name) for a in self.get_all()])
-        return self.get(name)
+        with CONFIG_LOCK:
+            self.get(name)
+            self._save([replace(a, is_current=a.name == name) for a in self.get_all()])
+            return self.get(name)
 
     def _save(self, accounts: list[Account]) -> None:
-        make_private_dir(self._path.parent)
-        self._path.write_text(
-            json.dumps([asdict(account) for account in accounts], indent=2),
-            encoding='utf-8',
-        )
+        write_config_file(self._path, [asdict(account) for account in accounts])
 
 
 def normalize_server_url(url: str) -> str:

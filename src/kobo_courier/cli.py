@@ -55,7 +55,6 @@ from kobo_courier.parallel import RequestLimiter
 from kobo_courier.paths import (
     get_config_dir,
     get_storage_dir,
-    sanitize_filename,
 )
 from kobo_courier.servers import ServerStore
 from kobo_courier.services.decrypt import MissingKeyError, decrypt_project
@@ -252,17 +251,24 @@ def add_key(
 
 @keys_app.command('create')
 def create_key(
-    path: Annotated[
-        Path, typer.Argument(help='File of the private key, e.g. `my-key.pem`.')
+    name: Annotated[
+        str, typer.Argument(help='A name of your choice, e.g. `survey-2026`.')
     ],
-    name: Annotated[str | None, typer.Option(help='A name of your choice.')] = None,
+    path: Annotated[
+        Path | None,
+        typer.Option(
+            help='File of the private key. By default, it goes to the folder of the '
+            'application, see `kobo-courier keys list`.'
+        ),
+    ] = None,
 ):
     """
     Create a private key with its public key, and register it.
 
     \b
     Examples:
-    [cyan]kobo-courier keys create ~/KoboKeys/survey-2026.pem[/cyan]
+    [cyan]kobo-courier keys create survey-2026[/cyan]
+    [cyan]kobo-courier keys create survey-2026 --path /Volumes/USB/survey.pem[/cyan]
     """
 
     _create_key(path, name)
@@ -325,7 +331,7 @@ def encrypt(
     Examples:
     [cyan]kobo-courier encrypt path/to/MyForm.xlsx[/cyan]
     [cyan]kobo-courier encrypt path/to/MyForm.xlsx \\
-        --new-key ~/KoboKeys/my-form.pem[/cyan]
+        --new-key /Volumes/USB/my-form.pem[/cyan]
     [cyan]kobo-courier encrypt aBcDeFgHiJkLmNoPqRsTuV --public-key public.pem \\
         --private-key private.pem[/cyan]
     """
@@ -879,7 +885,7 @@ def _ask_keys(title: str) -> str:
     if choice <= len(keys):
         return keys[choice - 1].public_key
     if choice == len(keys) + 2:
-        default_path = Path.home() / 'KoboKeys' / f'{sanitize_filename(title)}.pem'
+        default_path = KeyStore(get_config_dir()).get_new_path(title)
         path = typer.prompt('Where to save the private key', default=str(default_path))
         return _create_key(Path(path).expanduser()).public_key
 
@@ -984,13 +990,13 @@ def _confirm_sending(
         typer.confirm('Continue?', abort=True)
 
 
-def _create_key(path: Path, name: str | None = None) -> RegisteredKey:
-    path = path.expanduser()
+def _create_key(path: Path | None, name: str | None = None) -> RegisteredKey:
+    path = path and path.expanduser()
     passphrase = _ask_new_passphrase() if sys.stdin.isatty() else ''
     key = KeyStore(get_config_dir()).create(path, name, passphrase or None)
     console.print(
         f'Private key: {escape(key.path)}\n'
-        f'Public key: {escape(str(get_public_key_path(path)))}',
+        f'Public key: {escape(str(get_public_key_path(Path(key.path))))}',
         soft_wrap=True,
     )
     if passphrase:

@@ -101,6 +101,7 @@ def send_statuses(
             'your account is not allowed to validate the submissions of the project'
         )
         report.refused = len(entries)
+        on_sent(len(entries))
         return
 
     # The ids are not the ones of the original project
