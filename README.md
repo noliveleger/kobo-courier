@@ -39,13 +39,14 @@ Encrypted data is only sent encrypted, unless you ask otherwise.
 
 ## Quick start
 
-Python 3.12 or later is required, and Node 20 or later to compile the page of the window:
+Python 3.12 or later is required, and Node 20.19 or later to compile the page of the window:
 
 ```shell
-python3 -m venv .venv
+python3 -m venv .venv      # on Windows: python -m venv .venv
 source .venv/bin/activate  # on Windows: .venv\Scripts\activate
-pip install -e '.[ui]'
-cd frontend && npm install && npm run build && cd ..
+pip install -e ".[ui]"
+npm --prefix frontend install
+npm --prefix frontend run build
 kobo-courier ui
 ```
 
