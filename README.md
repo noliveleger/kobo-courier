@@ -39,7 +39,7 @@ Encrypted data is only sent encrypted, unless you ask otherwise.
 
 ## Quick start
 
-Python 3.12 or later is required, and Node 20.19 or later to compile the page of the window:
+Python 3.12 or later is required, and Node 22 or later to compile the page of the window:
 
 ```shell
 python3 -m venv .venv      # on Windows: python -m venv .venv
