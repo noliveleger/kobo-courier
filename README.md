@@ -4,9 +4,8 @@ Download, decrypt and transfer the submissions of KoboToolbox projects, from a w
 from the command line.
 
 [ODK Briefcase](https://github.com/getodk/briefcase) was the usual way to get encrypted
-submissions out of a server and to decrypt them. It has been deprecated since 2022, and
-its authors recommend ODK Central instead. But that is another server, which is no help
-to those who use KoboToolbox. kobo-courier is an open source replacement made for them.
+submissions out of a server and to decrypt them. It has been deprecated since 2022.
+kobo-courier is an open source replacement, made for KoboToolbox.
 
 Since it already downloads submissions and knows how to send them, it also does the work
 of two other tools. One application covers it all:
