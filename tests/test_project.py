@@ -10,8 +10,9 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 from kobo_courier.api.kpi import KpiClient
 from kobo_courier.constants import DEFAULT_THREADS
+from kobo_courier.crypto import generate_key_pair, normalize_public_key
 from kobo_courier.exceptions import ApiError, AuthenticationError
-from kobo_courier.keys import KeyStore
+from kobo_courier.keys import KeyStore, get_fingerprint
 from kobo_courier.services.constants import PULL_BATCH_SIZE
 from kobo_courier.services.decrypt import MissingKeyError, decrypt_project
 from kobo_courier.services.pull import pull_project
@@ -109,6 +110,44 @@ def test_pull_needs_private_key(server, store, tmp_path):
 
     key_store.add(KEY_PATH)
     assert _pull(server, store, key_store).created == len(ENKETO_SUBMISSIONS)
+
+
+def test_pull_warns_when_key_changes(server, store, tmp_path):
+    """
+    Whoever can deploy the form chooses who can read the new submissions, and
+    Collect and Enketo tell nobody.
+    """
+
+    add_encrypted_submissions(server)
+    key_store = KeyStore(tmp_path / 'config')
+    key_store.add(KEY_PATH, 'survey')
+    assert _pull(server, store, key_store).key_change is None
+
+    new_key_path = tmp_path / 'new.pem'
+    private_pem, public_pem = generate_key_pair()
+    new_key_path.write_bytes(private_pem)
+    public_key = normalize_public_key(public_pem.decode())
+    server.versions['v3'] = {'survey': [], 'settings': {'public_key': public_key}}
+    server.asset['deployed_version_id'] = 'v3'
+    report = _pull(server, store, key_store)
+    assert report.key_change.public_key == public_key
+    assert str(report).startswith(
+        "Warning: The form of the project 'Survey' is now encrypted with a key that "
+        f'is not registered ({get_fingerprint(public_key)})'
+    )
+    # The user changed it
+    key_store.add(new_key_path)
+    assert _pull(server, store, key_store).key_change is None
+
+    server.asset['deployment__encrypted'] = False
+    report = _pull(server, store, key_store)
+    assert 'is not encrypted anymore' in str(report)
+    assert [key.name for key in report.key_change.previous_keys] == ['survey', 'new']
+    # It does not use the keys anymore
+    key_store.unlink('survey', ASSET_UID)
+    key_store.unlink('new', ASSET_UID)
+    assert _pull(server, store, key_store).key_change is None
+    assert _pull(server, store, key_store).key_change is None
 
 
 def test_folder_is_like_enketo_export(server, store, tmp_path):

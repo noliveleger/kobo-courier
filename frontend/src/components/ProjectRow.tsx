@@ -1,10 +1,12 @@
 import { ActionIcon, Box, Button, Group, Menu, Pill, Progress, Table, Text, Tooltip } from '@mantine/core'
 import {
+  IconAlertTriangle,
   IconDots,
   IconDownload,
   IconFileZip,
   IconFolder,
   IconKey,
+  IconKeyOff,
   IconLock,
   IconSend,
   IconX,
@@ -22,6 +24,7 @@ interface ProjectRowProps {
   onAddKey: () => void
   onCancel: () => void
   onEncrypt: () => void
+  onForgetKeys: () => void
   onOpenFolder: () => void
   onPull: () => void
   onPush: () => void
@@ -38,10 +41,16 @@ export function ProjectRow({ project, isRunning, isCancelling, progress, pause, 
       <Table.Td>
         <Group gap='xs' wrap='nowrap'>
           <Text fw={500}>{project.name}</Text>
-          {project.isEncrypted && (
-            <Tooltip label={project.hasKey ? 'Encrypted, its private key is known' : 'Encrypted'}>
-              {project.hasKey ? <IconKey size={16} /> : <IconLock size={16} />}
+          {project.keyAlert ? (
+            <Tooltip label={project.keyAlert} multiline w={360}>
+              <IconAlertTriangle size={16} color='var(--mantine-color-red-6)' aria-label='Its key changed' />
             </Tooltip>
+          ) : (
+            project.isEncrypted && (
+              <Tooltip label={project.hasKey ? 'Encrypted, its private key is known' : 'Encrypted'}>
+                {project.hasKey ? <IconKey size={16} /> : <IconLock size={16} />}
+              </Tooltip>
+            )
           )}
         </Group>
         <Text size='xs' c='gray.2'>
@@ -144,6 +153,12 @@ export function ProjectRow({ project, isRunning, isCancelling, progress, pause, 
               {project.isEncrypted && (
                 <Menu.Item leftSection={<IconKey size={16} />} onClick={actions.onAddKey}>
                   Choose the private key…
+                </Menu.Item>
+              )}
+              {project.keyAlert && (
+                <Menu.Item leftSection={<IconKeyOff size={16} />} onClick={actions.onForgetKeys}>
+                  Forget its previous key
+                  <Text size='xs'>It does not use your keys anymore</Text>
                 </Menu.Item>
               )}
             </Menu.Dropdown>

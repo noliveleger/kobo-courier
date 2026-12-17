@@ -144,6 +144,18 @@ def test_key_of_project(server, tmp_path):
     assert keys['right'].projects == {f'{server.url}/{ASSET_UID}': 'Survey'}
     assert keys['wrong'].projects == {}
 
+    # Somebody deploys the form with another key
+    server.versions['v2'] = {'survey': [], 'settings': {'public_key': 'MIIB'}}
+    server.asset.update(deployment__encrypted=True, deployed_version_id='v2')
+    output = _invoke('projects')
+    assert 'key changed' in output
+    assert "The form of the project 'Survey' is now encrypted" in output
+    assert f'kobo-courier keys remove right --project {ASSET_UID}' in output
+    _invoke('keys', 'remove', 'right', '--project', ASSET_UID)
+    assert 'key changed' not in _invoke('projects')
+    with pytest.raises(CourierError, match='not used by'):
+        _invoke('keys', 'remove', 'right', '--project', ASSET_UID)
+
 
 def test_passphrase_is_saved_if_wanted(server, tmp_path):
     _add_account(server, 'work')

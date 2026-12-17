@@ -18,7 +18,7 @@ export function KeyModal({ project, onAdded, onClose }: KeyModalProps) {
           is never sent.
         </Text>
         <OwnKeyForm
-          register={(path, passphrase, isSaved) => api.addKey(project.uid, path, passphrase, isSaved)}
+          register={(path, name, passphrase, isSaved) => api.addKey(project.uid, path, name, passphrase, isSaved)}
           onAdded={onAdded}
         />
       </Stack>

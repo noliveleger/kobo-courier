@@ -35,6 +35,7 @@ ENKETO_META_FILENAME = 'meta.json'
 
 # Not the one of the API tokens: a key and an account can have the same name
 KEYRING_SERVICE = f'{APP_NAME} private keys'
+DEFAULT_KEY_NAME = 'private-key'
 
 SUBMISSION_FILENAME = 'submission.xml'
 # AES-256

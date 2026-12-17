@@ -40,6 +40,7 @@ class FakeKpi:
             'name': 'Survey',
             'asset_type': 'survey',
             'content': {'survey': [], 'settings': {}},
+            'deployed_version_id': 'v1',
             'deployment__active': True,
             'deployment__encrypted': False,
             'deployment__submission_count': 0,

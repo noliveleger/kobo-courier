@@ -42,14 +42,17 @@ from kobo_courier.enketo import EnketoExport, is_export, open_export
 from kobo_courier.exceptions import (
     ConfidentialityError,
     CourierError,
+    KeyChangedError,
     KeyStoreError,
     PassphraseError,
 )
 from kobo_courier.keys import (
     KeyStore,
     RegisteredKey,
+    check_key_name,
     get_fingerprint,
     get_public_key_path,
+    suggest_key_name,
 )
 from kobo_courier.parallel import RequestLimiter
 from kobo_courier.paths import (
@@ -65,12 +68,20 @@ from kobo_courier.services.encrypt import (
     encrypt_project,
     get_settings,
 )
-from kobo_courier.services.keys import add_project_key
+from kobo_courier.services.keys import (
+    KeyChange,
+    add_project_key,
+    check_key_change,
+    find_key_changes,
+)
 from kobo_courier.services.pull import pull_project
 from kobo_courier.services.push import (
     PushOptions,
     PushReport,
+    check_final_key,
+    check_source_key,
     create_copy,
+    get_final_public_key,
     get_missing_versions,
     get_pending_entries,
     push_export,
@@ -211,7 +222,13 @@ def add_key(
         str | None,
         typer.Option(help='UID of its project, to check that it is the right key.'),
     ] = None,
-    name: Annotated[str | None, typer.Option(help='A name of your choice.')] = None,
+    name: Annotated[
+        str | None,
+        typer.Option(
+            help='A name of your choice, without spaces. By default, the one of the '
+            'file.'
+        ),
+    ] = None,
     account: AccountOption = None,
 ):
     """
@@ -252,7 +269,10 @@ def add_key(
 @keys_app.command('create')
 def create_key(
     name: Annotated[
-        str, typer.Argument(help='A name of your choice, e.g. `survey-2026`.')
+        str,
+        typer.Argument(
+            help='A name of your choice, without spaces, e.g. `survey-2026`.'
+        ),
     ],
     path: Annotated[
         Path | None,
@@ -543,6 +563,8 @@ def main():
             )
         elif isinstance(e, ConfidentialityError):
             error_console.print('If this is what you want, use `--decrypted`')
+        elif isinstance(e, KeyChangedError):
+            _print_key_change_hints(e.asset_uid, e.previous_key_names, e.is_encrypted)
         sys.exit(1)
 
 
@@ -561,7 +583,7 @@ def projects(account: AccountOption = None):
     table = Table(
         Column('UID', no_wrap=True, min_width=UID_LENGTH),
         'Name',
-        Column('Status', width=len('encrypted')),
+        Column('Status', width=len('key changed')),
         Column('Allowed', width=len('Allowed')),
         Column('Submissions', min_width=len('Submissions')),
         show_lines=True,
@@ -569,12 +591,16 @@ def projects(account: AccountOption = None):
     selected_account = _get_account(account)
     username = selected_account.username
     with _get_client(selected_account) as client:
-        for project in client.iterate_projects():
+        projects = list(client.iterate_projects())
+        key_changes = find_key_changes(client, KeyStore(get_config_dir()), projects)
+        for project in projects:
             owner, name = project['owner__username'], project['name'] or 'Untitled'
             count = project['deployment__submission_count']
             statuses = [get_status(project)]
             if project['deployment__encrypted']:
                 statuses.append('encrypted')
+            if project['uid'] in key_changes:
+                statuses.append('[bold red]key changed[/bold red]')
             refusals = {
                 'pull': get_pull_refusal(project, username),
                 'push': get_push_refusal(project, username),
@@ -588,6 +614,9 @@ def projects(account: AccountOption = None):
                 '-' if count is None else str(count),
             )
     console.print(table)
+    for change in key_changes.values():
+        error_console.print()
+        _print_key_change(change)
 
 
 @app.command()
@@ -633,6 +662,9 @@ def pull(
         )
 
     _print_report(store, 'pull', str(report))
+    if report.key_change:
+        error_console.print()
+        _print_key_change(report.key_change)
     is_complete = report.is_complete
     if decrypt_after:
         # What was downloaded is decrypted even if something is missing
@@ -839,12 +871,30 @@ def remove_account(name: str):
 
 
 @keys_app.command('remove')
-def remove_key(name: str):
+def remove_key(
+    name: str,
+    project: Annotated[
+        str | None,
+        typer.Option(
+            help='UID of a project. Only forget that it uses the key, e.g. once its '
+            'form has another key.'
+        ),
+    ] = None,
+):
     """
     Forget a private key, and its passphrase if it was saved. Its file is kept.
+
+    \b
+    Examples:
+    [cyan]kobo-courier keys remove survey-2026[/cyan]
+    [cyan]kobo-courier keys remove survey-2026 --project aBcDeFgHiJkLmNoPqRsTuV[/cyan]
     """
 
-    KeyStore(get_config_dir()).remove(name)
+    if project:
+        KeyStore(get_config_dir()).unlink(name, project)
+        console.print(f'The project {project} does not use {escape(name)} anymore')
+    else:
+        KeyStore(get_config_dir()).remove(name)
 
 
 @accounts_app.command('use')
@@ -860,6 +910,24 @@ def use_account(
     """
 
     console.print(f'Current account: {AccountStore(get_config_dir()).use(name)}')
+
+
+def _ask_key_name(default: str) -> str:
+    """
+    Ask for the name of a new key until it is one that can be used.
+    """
+
+    names = {key.name for key in KeyStore(get_config_dir()).get_all()}
+    while True:
+        name = typer.prompt('Name of the key, without spaces', default=default)
+        try:
+            name = check_key_name(name)
+        except KeyStoreError as e:
+            _warn(str(e))
+            continue
+        if name not in names:
+            return name
+        _warn(f'Another key is already called {name!r}')
 
 
 def _ask_keys(title: str) -> str:
@@ -885,9 +953,10 @@ def _ask_keys(title: str) -> str:
     if choice <= len(keys):
         return keys[choice - 1].public_key
     if choice == len(keys) + 2:
-        default_path = KeyStore(get_config_dir()).get_new_path(title)
+        name = _ask_key_name(suggest_key_name(title))
+        default_path = KeyStore(get_config_dir()).get_new_path(name)
         path = typer.prompt('Where to save the private key', default=str(default_path))
-        return _create_key(Path(path).expanduser()).public_key
+        return _create_key(Path(path).expanduser(), name).public_key
 
     public_key = typer.prompt('File of the public key')
     private_key = typer.prompt(
@@ -1077,6 +1146,34 @@ def _offer_to_save_passphrase(key: RegisteredKey, passphrase: str) -> None:
         _warn(str(e))
 
 
+def _print_key_change(change: KeyChange) -> None:
+    error_console.print(
+        f'[bold red]Warning:[/bold red] {escape(str(change))}', soft_wrap=True
+    )
+    _print_key_change_hints(
+        change.asset_uid,
+        [key.name for key in change.previous_keys],
+        bool(change.public_key),
+    )
+
+
+def _print_key_change_hints(
+    asset_uid: str, previous_key_names: list[str], is_encrypted: bool
+) -> None:
+    lines = []
+    if is_encrypted:
+        lines += [
+            'If you changed it yourself, add the new private key:',
+            f'  kobo-courier keys add path/to/NewPrivateKey.pem --project {asset_uid}',
+        ]
+    lines.append('If the project does not use your keys anymore:')
+    lines += [
+        f'  kobo-courier keys remove {name} --project {asset_uid}'
+        for name in previous_key_names
+    ]
+    error_console.print(escape('\n'.join(lines)), soft_wrap=True, highlight=False)
+
+
 def _print_push_hints(report: PushReport) -> None:
     """
     Name the options that send what was left out. The report does not, because the
@@ -1188,6 +1285,10 @@ def _push_export(
         _limit_requests(threads, kpi, openrosa)
         destination = Destination(kpi, openrosa, asset_uid)
         destination.check_can_receive()
+        key_store = KeyStore(get_config_dir())
+        check_key_change(
+            key_store, destination.key, destination.name, destination.get_public_key()
+        )
         # Next to the submissions of the project, if it was downloaded
         store = _get_store(asset_uid, account, storage)
         submissions_count = len(export.submissions)
@@ -1199,7 +1300,7 @@ def _push_export(
                 store,
                 export,
                 destination,
-                KeyStore(get_config_dir()),
+                key_store,
                 _ask_passphrase,
                 options,
                 on_progress,
@@ -1226,15 +1327,20 @@ def _push_project(
     store.initialize()
     with _get_client(account) as kpi, _get_openrosa_client(account) as openrosa:
         _limit_requests(threads, kpi, openrosa)
+        key_store = KeyStore(get_config_dir())
         if asset_uid:
             destination = Destination(kpi, openrosa, asset_uid)
             destination.check_can_receive(store.is_copy(destination.key))
+            missing_versions = get_missing_versions(store, destination)
+            public_key = get_final_public_key(store, destination, missing_versions)
+            check_final_key(store, destination, key_store, public_key, missing_versions)
             pending_count = len(get_pending_entries(store, destination.key))
-            versions_count = len(get_missing_versions(store, destination))
+            versions_count = len(missing_versions)
             statuses_count = len(get_pending_statuses(store, destination.key))
             supplements_count = len(get_pending_supplements(store, destination.key))
             title = destination.name
         else:
+            check_source_key(store, key_store)
             pending_count = len(get_pending_entries(store, ''))
             versions_count = len(store.get_versions())
             statuses_count = len(get_pending_statuses(store, ''))
@@ -1267,7 +1373,7 @@ def _push_project(
             report = push_project(
                 store,
                 destination,
-                KeyStore(get_config_dir()),
+                key_store,
                 _ask_passphrase,
                 options,
                 account.kc_url,

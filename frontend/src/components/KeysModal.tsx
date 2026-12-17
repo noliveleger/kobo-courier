@@ -28,7 +28,7 @@ export function KeysModal({ onClose }: { onClose: () => void }) {
 
   return (
     <Modal opened onClose={view === 'list' ? onClose : () => setView('list')} title={TITLES[view]} size='lg'>
-      {view === 'new' && <NewKeyForm filename='private-key.pem' onCreated={showNewKey} />}
+      {view === 'new' && <NewKeyForm onCreated={showNewKey} />}
       {view === 'own' && <OwnKeyForm register={api.registerKey} onAdded={showNewKey} />}
       {view === 'list' && (
         <Stack>

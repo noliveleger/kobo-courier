@@ -37,6 +37,25 @@ class DecryptionError(CourierError):
     pass
 
 
+class KeyChangedError(CourierError):
+    """
+    The form of a project that used a registered key is now encrypted with another
+    key, or not at all.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        asset_uid: str,
+        previous_key_names: list[str],
+        is_encrypted: bool,
+    ):
+        super().__init__(message)
+        self.asset_uid = asset_uid
+        self.previous_key_names = previous_key_names
+        self.is_encrypted = is_encrypted
+
+
 class KeyStoreError(CourierError):
     pass
 

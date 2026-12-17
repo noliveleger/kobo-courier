@@ -2,7 +2,7 @@ import { Alert, Button, Center, Group, Loader, Modal, ScrollArea, Stack, Table, 
 import { IconLock, IconRefresh, IconSearch } from '@tabler/icons-react'
 import { useCallback, useEffect, useState } from 'react'
 import { type Account, CourierError, type Project, type Progress as PullProgress, api, listen } from '../api'
-import { notifyError, notifySuccess } from '../notify'
+import { notifyError, notifyKeyAlert, notifySuccess } from '../notify'
 import { plural } from '../plural'
 import { EncryptModal } from './EncryptModal'
 import { KeyModal } from './KeyModal'
@@ -65,11 +65,10 @@ export function ProjectList({ accounts, currentAccount }: ProjectListProps) {
     setPauses((previous) => ({ ...previous, [project.uid]: 0 }))
     setRunningUids((previous) => [...previous, project.uid])
     try {
-      const { report, isCancelled, isComplete, newVersionsCount, supplementsCount, ...counts } = await api.pull(
-        project.uid,
-        project.isEncrypted,
-      )
-      update(project.uid, counts)
+      const { report, isCancelled, isComplete, newVersionsCount, supplementsCount, keyAlert, ...counts } =
+        await api.pull(project.uid, project.isEncrypted)
+      update(project.uid, { ...counts, keyAlert })
+      if (keyAlert) notifyKeyAlert(project.name, keyAlert)
       if (isCancelled) {
         notifySuccess(
           `${project.name}: cancelled`,
@@ -102,6 +101,15 @@ export function ProjectList({ accounts, currentAccount }: ProjectListProps) {
     }
   }
 
+  async function forgetKeys(project: Project) {
+    try {
+      await api.unlinkKeys(project.uid)
+      refresh()
+    } catch (e) {
+      notifyError(e)
+    }
+  }
+
   function addKey(project: Project) {
     setProjectWithoutKey(undefined)
     update(project.uid, { hasKey: true })
@@ -128,6 +136,7 @@ export function ProjectList({ accounts, currentAccount }: ProjectListProps) {
     )
   }
 
+  const alertedProjects = projects.filter((project) => project.keyAlert)
   const words = search.toLowerCase().split(/\s+/)
   const shownProjects = projects.filter((project) =>
     words.every((word) =>
@@ -155,6 +164,19 @@ export function ProjectList({ accounts, currentAccount }: ProjectListProps) {
           </Button>
         </Group>
       </Group>
+      {alertedProjects.length > 0 && (
+        <Alert type='error' title='The key of a project changed'>
+          <Stack gap='xs'>
+            {alertedProjects.map((project) => (
+              <Text key={project.uid}>{project.keyAlert}</Text>
+            ))}
+            <Text>
+              If you made the change yourself, tell the application in the menu of the project: choose its new private
+              key or, if it does not use your keys anymore, “Forget its previous key”.
+            </Text>
+          </Stack>
+        </Alert>
+      )}
       <ScrollArea flex={1} bg='gray.9' style={{ borderRadius: 'var(--mantine-radius-md)' }}>
         <Table stickyHeader verticalSpacing='sm' horizontalSpacing='md' withRowBorders>
           <Table.Thead>
@@ -178,6 +200,7 @@ export function ProjectList({ accounts, currentAccount }: ProjectListProps) {
                 onAddKey={() => setProjectWithoutKey(project)}
                 onCancel={() => cancel(project.uid)}
                 onEncrypt={() => setEncryption({ project })}
+                onForgetKeys={() => forgetKeys(project)}
                 onOpenFolder={() => api.openFolder(project.uid).catch(notifyError)}
                 onPull={() => pull(project)}
                 onPush={() => setSentProject(project)}

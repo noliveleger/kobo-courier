@@ -83,6 +83,29 @@ def test_new_key_goes_to_folder_of_application(tmp_path):
         key_store.create()
 
 
+def test_key_name_has_no_spaces(tmp_path):
+    """
+    A name is typed in commands, e.g. `kobo-courier keys remove NAME`.
+    """
+
+    key_store = KeyStore(tmp_path / 'config')
+    with pytest.raises(KeyStoreError, match="cannot have spaces, e.g. 'my-survey'"):
+        key_store.create(name='my survey')
+    key = key_store.create(name=' my-survey ')
+    assert key.name == 'my-survey'
+    assert key.path == str(tmp_path / 'config/keys/my-survey.pem')
+
+    # The name of a file can have some, they are replaced
+    path = tmp_path / 'My  form 2026.pem'
+    key = key_store.create(path)
+    assert key.name == 'My-form-2026'
+    assert key_store.add(path).name == 'My-form-2026'
+    assert key_store.add(path, name='form-2026').name == 'form-2026'
+    with pytest.raises(KeyStoreError, match='cannot have spaces'):
+        key_store.add(path, name='form 2026')
+    assert [key.name for key in key_store.get_all()] == ['my-survey', 'form-2026']
+
+
 def test_keys_are_registered_by_several_threads(tmp_path):
     key = KeyStore(tmp_path / 'config').create(tmp_path / 'key.pem')
 

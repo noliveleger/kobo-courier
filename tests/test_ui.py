@@ -115,9 +115,10 @@ def test_pull_encrypted_project(bridge, server, events, answers, tmp_path):
     assert bridge.pull(ASSET_UID, True)['error']['code'] == 'MissingKeyError'
 
     path = _get_data(bridge.choose_file('key'))
-    assert _get_data(bridge.add_key(ASSET_UID, path, '', False)) == KEY_PATH.stem
+    assert _get_data(bridge.add_key(ASSET_UID, path, '', '', False)) == KEY_PATH.stem
     (project,) = _get_data(bridge.get_projects())
     assert (project['hasKey'], project['downloadedCount']) == (True, 0)
+    assert project['keyAlert'] is None
 
     result = _get_data(bridge.pull(ASSET_UID, False))
     count = len(ENKETO_SUBMISSIONS)
@@ -129,6 +130,15 @@ def test_pull_encrypted_project(bridge, server, events, answers, tmp_path):
         {'uid': ASSET_UID, 'step': 'decrypt', 'done': count, 'total': count},
     )
 
+    server.asset['deployment__encrypted'] = False
+    result = _get_data(bridge.pull(ASSET_UID, True))
+    assert 'is not encrypted anymore' in result['keyAlert']
+    (project,) = _get_data(bridge.get_projects())
+    assert 'is not encrypted anymore' in project['keyAlert']
+    _get_data(bridge.unlink_keys(ASSET_UID))
+    (project,) = _get_data(bridge.get_projects())
+    assert (project['hasKey'], project['keyAlert']) == (False, None)
+
 
 def test_passphrase_is_asked_for(bridge, server, events, answers, tmp_path):
     add_encrypted_submissions(server)
@@ -136,9 +146,9 @@ def test_passphrase_is_asked_for(bridge, server, events, answers, tmp_path):
     path = tmp_path / 'protected.pem'
     private_key = load_private_key(KEY_PATH.read_bytes())
     path.write_bytes(_protect(private_key, b'open sesame'))
-    error = bridge.add_key(ASSET_UID, str(path), '', False)['error']
+    error = bridge.add_key(ASSET_UID, str(path), '', '', False)['error']
     assert error['code'] == 'PassphraseError'
-    _get_data(bridge.add_key(ASSET_UID, str(path), 'open sesame', False))
+    _get_data(bridge.add_key(ASSET_UID, str(path), '', 'open sesame', False))
 
     answers[:] = [(None, False)]
     assert bridge.pull(ASSET_UID, True)['error']['code'] == 'CancelledError'
@@ -332,11 +342,14 @@ def test_push_export(bridge, destination_server, tmp_path):
 
 
 def test_encrypt(bridge, server, tmp_path):
-    path = _get_data(bridge.get_new_key_path('new.pem'))
-    assert path == str(tmp_path / 'config/keys/new.pem')
-    key_name = _get_data(bridge.create_key(path, 'secret', True))
+    path = _get_data(bridge.get_new_key_path('survey-2026'))
+    assert path == str(tmp_path / 'config/keys/survey-2026.pem')
+    error = bridge.create_key(path, 'survey 2026', 'secret', True)['error']
+    assert 'cannot have spaces' in error['message']
+    key_name = _get_data(bridge.create_key(path, 'survey-2026', 'secret', True))
+    assert key_name == 'survey-2026'
     assert [key['name'] for key in _get_data(bridge.get_keys())] == [key_name]
-    error = bridge.create_key(path, '', False)['error']
+    error = bridge.create_key(path, 'another', '', False)['error']
     assert error['code'] == 'KeyStoreError'
 
     server.asset.update(has_deployment=False, content={'survey': [], 'settings': {}})

@@ -100,6 +100,8 @@ export interface Project extends LocalCounts {
   pushRefusal: string | null
   isEncrypted: boolean
   hasKey: boolean
+  /** Why the form is not encrypted with the registered keys anymore, if so. */
+  keyAlert: string | null
 }
 
 export interface PullResult extends LocalCounts {
@@ -110,6 +112,8 @@ export interface PullResult extends LocalCounts {
   /** The user stopped it before the end. */
   isCancelled: boolean
   isComplete: boolean
+  /** Same as in `Project`. */
+  keyAlert: string | null
 }
 
 export type ProjectStatus = 'archived' | 'deployed' | 'draft'
@@ -186,16 +190,17 @@ async function call<T>(method: string, ...args: unknown[]): Promise<T> {
 export const api = {
   addAccount: (name: string, server: string, kcUrl: string, token: string) =>
     call<AppState>('add_account', name, server, kcUrl, token),
-  addKey: (uid: string, path: string, passphrase: string, isSaved: boolean) =>
-    call<string>('add_key', uid, path, passphrase, isSaved),
+  /** Without `name`, the key is called like its file. */
+  addKey: (uid: string, path: string, name: string, passphrase: string, isSaved: boolean) =>
+    call<string>('add_key', uid, path, name, passphrase, isSaved),
   answerPassphrase: (passphrase: string | null, isSaved: boolean) =>
     call<null>('answer_passphrase', passphrase, isSaved),
   /** Stop `pull` or `push`, which returns what was done soon after. */
   cancel: (source: string, targetUid: string | null) => call<null>('cancel', source, targetUid),
   chooseFile: (kind: FileKind, filename?: string) => call<string | null>('choose_file', kind, filename ?? null),
-  getNewKeyPath: (filename: string) => call<string>('get_new_key_path', filename),
-  createKey: (path: string, passphrase: string, isSaved: boolean) =>
-    call<string>('create_key', path, passphrase, isSaved),
+  getNewKeyPath: (name: string) => call<string>('get_new_key_path', name),
+  createKey: (path: string, name: string, passphrase: string, isSaved: boolean) =>
+    call<string>('create_key', path, name, passphrase, isSaved),
   encrypt: (source: string, name: string, keyName: string | null) =>
     call<{ uid: string; name: string }>('encrypt', source, name, keyName),
   getKeys: () => call<Key[]>('get_keys'),
@@ -210,14 +215,17 @@ export const api = {
   pull: (uid: string, isDecrypted: boolean) => call<PullResult>('pull', uid, isDecrypted),
   push: (source: string, accountName: string, targetUid: string | null, name: string | null, options: PushOptions) =>
     call<PushResult>('push', source, accountName, targetUid, name, options),
-  registerKey: (path: string, passphrase: string, isSaved: boolean) =>
-    call<string>('register_key', path, passphrase, isSaved),
+  /** Without `name`, the key is called like its file. */
+  registerKey: (path: string, name: string, passphrase: string, isSaved: boolean) =>
+    call<string>('register_key', path, name, passphrase, isSaved),
   removeAccount: (name: string) => call<AppState>('remove_account', name),
   removeKey: (name: string) => call<null>('remove_key', name),
   /** Return where the user saved it, if they did. */
   saveErrorLog: (path: string) => call<string | null>('save_error_log', path),
   setSupplements: (name: string, isEnabled: boolean) => call<AppState>('set_supplements', name, isEnabled),
   setThreads: (kpiUrl: string, threads: number) => call<AppState>('set_threads', kpiUrl, threads),
+  /** Forget that a project uses the registered keys, once its form has another key. */
+  unlinkKeys: (uid: string) => call<null>('unlink_keys', uid),
   useAccount: (name: string) => call<AppState>('use_account', name),
 }
 

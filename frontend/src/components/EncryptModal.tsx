@@ -101,7 +101,7 @@ export function EncryptModal({ project, onClose, onEncrypted }: EncryptModalProp
                 ]}
               />
             )}
-            {keyName === NEW_KEY && <NewKeyForm filename={`${name || 'private-key'}.pem`} onCreated={chooseNewKey} />}
+            {keyName === NEW_KEY && <NewKeyForm defaultName={name} onCreated={chooseNewKey} />}
             {keyName === OWN_KEY && <OwnKeyForm register={api.registerKey} onAdded={chooseNewKey} />}
             {!isAddingKey && (
               <Alert type='warning'>

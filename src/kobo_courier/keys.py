@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import re
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
@@ -9,7 +10,7 @@ import keyring
 import keyring.errors
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 
-from kobo_courier.constants import KEYRING_SERVICE
+from kobo_courier.constants import DEFAULT_KEY_NAME, KEYRING_SERVICE
 from kobo_courier.crypto import (
     generate_key_pair,
     get_public_key_text,
@@ -82,7 +83,7 @@ class KeyStore:
 
             private_key = load_private_key(pem, passphrase)
             key = RegisteredKey(
-                name=name or path.stem,
+                name=check_key_name(name) if name else get_default_key_name(path),
                 path=str(path.resolve()),
                 public_key=get_public_key_text(private_key.public_key()),
             )
@@ -108,11 +109,13 @@ class KeyStore:
         """
 
         with CONFIG_LOCK:
-            if path is None:
-                if not name:
-                    raise KeyStoreError('A new key needs a name')
-                path = self.get_new_path(name)
-            name = name or path.stem
+            if name:
+                name = check_key_name(name)
+            elif path is None:
+                raise KeyStoreError('A new key needs a name')
+            else:
+                name = get_default_key_name(path)
+            path = path or self.get_new_path(name)
             if any(key.name == name for key in self.get_all()):
                 raise KeyStoreError(f'Another key is already called {name!r}')
 
@@ -132,7 +135,7 @@ class KeyStore:
         application: a file that does not exist yet.
         """
 
-        stem = sanitize_filename(name) or 'private-key'
+        stem = sanitize_filename(name) or DEFAULT_KEY_NAME
         path = self.directory / f'{stem}.pem'
         number = 2
         while path.exists() or get_public_key_path(path).exists():
@@ -220,8 +223,54 @@ class KeyStore:
                 'will be asked for each time'
             ) from e
 
+    def unlink(self, name: str, asset_uid: str) -> None:
+        """
+        Forget that a project uses the key, e.g. once its form has a key that the
+        user does not have.
+        """
+
+        with CONFIG_LOCK:
+            keys = self.get_all()
+            key = next((k for k in keys if k.name == name), None)
+            if key is None:
+                raise KeyStoreError(f'There is no key called {name!r}')
+            projects = {
+                url: project_name
+                for url, project_name in key.projects.items()
+                if url.rsplit('/', 1)[-1] != asset_uid
+            }
+            if projects == key.projects:
+                raise KeyStoreError(f'The key {name!r} is not used by {asset_uid}')
+            unlinked_key = replace(key, projects=projects)
+            self._save([unlinked_key if k == key else k for k in keys])
+
     def _save(self, keys: list[RegisteredKey]) -> None:
         write_config_file(self._path, [asdict(key) for key in keys])
+
+
+def check_key_name(name: str) -> str:
+    """
+    Return the name without the spaces around it. It cannot have any inside, so that
+    it can be typed in a command without quotes.
+    """
+
+    name = name.strip()
+    if not name:
+        raise KeyStoreError('A key needs a name')
+    if re.search(r'\s', name):
+        raise KeyStoreError(
+            f'The name of a key cannot have spaces, e.g. {_replace_spaces(name)!r}'
+        )
+    return name
+
+
+def get_default_key_name(path: Path) -> str:
+    """
+    Return the name of a key whose name was not chosen: the one of its file, with
+    hyphens in place of the spaces.
+    """
+
+    return suggest_key_name(path.stem)
 
 
 def get_fingerprint(public_key: str) -> str:
@@ -235,6 +284,14 @@ def get_fingerprint(public_key: str) -> str:
 
 def get_public_key_path(private_key_path: Path) -> Path:
     return private_key_path.with_name(f'{private_key_path.stem}-public.pem')
+
+
+def suggest_key_name(text: str) -> str:
+    """
+    Return a name for a key that comes from `text`, e.g. the title of a form.
+    """
+
+    return _replace_spaces(text.strip()) or DEFAULT_KEY_NAME
 
 
 def _delete_passphrase(key: RegisteredKey) -> None:
@@ -251,6 +308,10 @@ def _get_saved_passphrase(key: RegisteredKey) -> str | None:
     except keyring.errors.KeyringError:
         # No keyring, or the user did not let the application read it
         return None
+
+
+def _replace_spaces(text: str) -> str:
+    return re.sub(r'\s+', '-', text)
 
 
 def _write_new_file(path: Path, content: bytes, mode: int) -> None:

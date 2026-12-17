@@ -17,6 +17,7 @@ def add_encrypted_submissions(server):
         'survey': [],
         'settings': {'public_key': get_public_key_text(private_key.public_key())},
     }
+    server.asset.update(deployment__encrypted=True, deployed_version_id='v2')
     for submission_id, submission in enumerate(ENKETO_SUBMISSIONS, start=1):
         # All the fixtures share the same `instanceID`
         server.add_submission(

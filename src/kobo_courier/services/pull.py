@@ -23,6 +23,11 @@ from kobo_courier.services.constants import (
 )
 from kobo_courier.services.decrypt import get_public_keys, get_registered_keys
 from kobo_courier.services.failures import FailureCounter
+from kobo_courier.services.keys import (
+    KeyChange,
+    find_key_change,
+    get_deployed_public_key,
+)
 from kobo_courier.storage import (
     ProjectStore,
     SubmissionEntry,
@@ -55,9 +60,12 @@ class PullReport:
     missing_supplements: list[str] = field(default_factory=list)
     # Error that stopped everything
     interruption: str | None = None
+    # The form is not encrypted with the registered keys anymore
+    key_change: KeyChange | None = None
 
     def __str__(self) -> str:
-        lines = [
+        lines = [f'Warning: {self.key_change}', ''] if self.key_change else []
+        lines += [
             f'{self.created} new submissions downloaded',
             f'{self.updated} submissions downloaded again',
             f'{self.unchanged} submissions already up to date',
@@ -146,9 +154,17 @@ def pull_project(
     advanced_features = _get_advanced_features(client, store)
     new_versions = _pull_form(client, store, asset, advanced_features, threads)
     if get_public_keys(store):
-        for key in get_registered_keys(store, key_store):
-            project_url = f'{client.url}/{store.asset_uid}'
-            key_store.link(key.public_key, project_url, asset['name'])
+        # Only to fail before anything is downloaded
+        get_registered_keys(store, key_store)
+    project_url = f'{client.url}/{store.asset_uid}'
+    public_key = (
+        get_deployed_public_key(client, asset) if asset['has_deployment'] else None
+    )
+    if public_key:
+        # Not the keys of the previous versions: forgetting that the project uses
+        # them must last
+        key_store.link(public_key, project_url, asset['name'])
+    key_change = find_key_change(key_store, project_url, asset['name'], public_key)
 
     entries = {entry.id: entry for entry in store.get_entries()}
     summaries = list(client.iterate_submission_summaries(store.asset_uid))
@@ -185,6 +201,7 @@ def pull_project(
         unchanged=len(summaries) - len(pending_summaries) - len(new_statuses),
         statuses=len(new_statuses),
         new_versions=new_versions,
+        key_change=key_change,
     )
     # If the server always fails on some of them, the others must not wait behind
     pending_summaries.sort(

@@ -41,12 +41,19 @@ from kobo_courier.services.encrypt import (
     encrypt_project,
     get_settings,
 )
-from kobo_courier.services.keys import add_project_key
+from kobo_courier.services.keys import (
+    add_project_key,
+    check_key_change,
+    find_key_changes,
+)
 from kobo_courier.services.pull import pull_project
 from kobo_courier.services.push import (
     PushOptions,
     PushReport,
+    check_final_key,
+    check_source_key,
     create_copy,
+    get_final_public_key,
     get_missing_versions,
     get_pending_entries,
     push_export,
@@ -141,15 +148,21 @@ class Bridge:
 
     @exposed
     def add_key(
-        self, asset_uid: str, path: str, passphrase: str, is_saved: bool
+        self, asset_uid: str, path: str, name: str, passphrase: str, is_saved: bool
     ) -> str:
         """
-        Register the private key of a project, and return its name.
+        Register the private key of a project, and return its name. Without `name`,
+        it is the one of the file.
         """
 
         with self._get_client() as client:
             key, _ = add_project_key(
-                client, self._keys, asset_uid, Path(path), passphrase=passphrase or None
+                client,
+                self._keys,
+                asset_uid,
+                Path(path),
+                name or None,
+                passphrase or None,
             )
         if passphrase and is_saved:
             self._keys.save_passphrase(key, passphrase)
@@ -190,20 +203,21 @@ class Bridge:
         return self._choose_file(kind, filename)
 
     @exposed
-    def get_new_key_path(self, filename: str) -> str:
+    def get_new_key_path(self, name: str) -> str:
         """
-        Return where to create a key, if the user does not choose another place.
+        Return where to create a key called `name`, if the user does not choose
+        another place.
         """
 
-        return str(self._keys.get_new_path(Path(filename).stem))
+        return str(self._keys.get_new_path(name.strip()))
 
     @exposed
-    def create_key(self, path: str, passphrase: str, is_saved: bool) -> str:
+    def create_key(self, path: str, name: str, passphrase: str, is_saved: bool) -> str:
         """
         Create a private key with its public key, and return its name.
         """
 
-        key = self._keys.create(Path(path), passphrase=passphrase or None)
+        key = self._keys.create(Path(path), name, passphrase or None)
         if passphrase and is_saved:
             self._keys.save_passphrase(key, passphrase)
         return key.name
@@ -251,6 +265,7 @@ class Bridge:
         account = self._accounts.get()
         with self._get_client(account) as client:
             projects = list(client.iterate_projects())
+            key_changes = find_key_changes(client, self._keys, projects)
         linked_urls = {url for key in self._keys.get_all() for url in key.projects}
         return [
             {
@@ -265,6 +280,11 @@ class Bridge:
                 'pullRefusal': get_pull_refusal(project, account.username),
                 'pushRefusal': get_push_refusal(project, account.username),
                 'hasKey': f'{account.kpi_url}/{project["uid"]}' in linked_urls,
+                'keyAlert': (
+                    str(key_changes[project['uid']])
+                    if project['uid'] in key_changes
+                    else None
+                ),
                 **self._get_local_counts(account, project['uid']),
             }
             for project in projects
@@ -350,6 +370,12 @@ class Bridge:
         ):
             if is_export(source):
                 destination = Destination(kpi, openrosa, target_uid)
+                check_key_change(
+                    self._keys,
+                    destination.key,
+                    destination.name,
+                    destination.get_public_key(),
+                )
                 with open_export(Path(source)) as export:
                     submissions = [*export.submissions, *export.drafts]
                     counts = {
@@ -366,17 +392,25 @@ class Bridge:
                 # Older versions of the application did not save what is sent
                 store.initialize()
                 destination = target_uid and Destination(kpi, openrosa, target_uid)
+                if destination:
+                    versions = get_missing_versions(store, destination)
+                    check_final_key(
+                        store,
+                        destination,
+                        self._keys,
+                        get_final_public_key(store, destination, versions),
+                        versions,
+                    )
+                else:
+                    versions = store.get_versions()
+                    check_source_key(store, self._keys)
                 counts = {
                     'submissionsCount': len(
                         get_pending_entries(
                             store, destination.key if destination else ''
                         )
                     ),
-                    'versionsCount': len(
-                        get_missing_versions(store, destination)
-                        if destination
-                        else store.get_versions()
-                    ),
+                    'versionsCount': len(versions),
                     'statusesCount': len(
                         get_pending_statuses(
                             store, destination.key if destination else ''
@@ -518,12 +552,15 @@ class Bridge:
         }
 
     @exposed
-    def register_key(self, path: str, passphrase: str, is_saved: bool) -> str:
+    def register_key(
+        self, path: str, name: str, passphrase: str, is_saved: bool
+    ) -> str:
         """
         Register a private key that no project uses yet, and return its name.
+        Without `name`, it is the one of the file.
         """
 
-        key = self._keys.add(Path(path), passphrase=passphrase or None)
+        key = self._keys.add(Path(path), name or None, passphrase or None)
         if passphrase and is_saved:
             self._keys.save_passphrase(key, passphrase)
         return key.name
@@ -536,7 +573,8 @@ class Bridge:
         """
 
         account = self._accounts.get()
-        reports, results = [], {'newVersionsCount': 0, 'supplementsCount': 0}
+        reports = []
+        results = {'newVersionsCount': 0, 'supplementsCount': 0, 'keyAlert': None}
         is_complete = is_cancelled = False
         with self._run(asset_uid, account) as (store, cancellation):
             try:
@@ -554,6 +592,7 @@ class Bridge:
                 results = {
                     'newVersionsCount': report.new_versions,
                     'supplementsCount': report.supplements,
+                    'keyAlert': report.key_change and str(report.key_change),
                 }
                 is_complete = report.is_complete
                 if is_decrypted:
@@ -634,6 +673,18 @@ class Bridge:
         # The transfers in progress slow down too
         self._get_limiter(kpi_url).set_limit(int(threads))
         return self._get_state()
+
+    @exposed
+    def unlink_keys(self, asset_uid: str) -> None:
+        """
+        Forget that a project of the current account uses the registered keys, once
+        its form has a key that the user does not have.
+        """
+
+        project_url = f'{self._accounts.get().kpi_url}/{asset_uid}'
+        for key in self._keys.get_all():
+            if project_url in key.projects:
+                self._keys.unlink(key.name, asset_uid)
 
     @exposed
     def use_account(self, name: str) -> dict:

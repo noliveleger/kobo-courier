@@ -75,6 +75,7 @@ from kobo_courier.services.destination import (
 )
 from kobo_courier.services.encrypt import get_settings
 from kobo_courier.services.failures import FailureCounter
+from kobo_courier.services.keys import check_key_change
 from kobo_courier.services.statuses import (
     StatusesReport,
     get_pending_statuses,
@@ -251,6 +252,40 @@ class PushReport:
             self.losses.append((name, message, details))
 
 
+def check_final_key(
+    store: ProjectStore,
+    destination: Destination,
+    key_store: KeyStore,
+    public_key: str | None,
+    missing_versions: list[dict],
+) -> None:
+    """
+    Raise an error if the submissions would be encrypted with a key that replaced a
+    registered one, in the project that receives them or, when its form comes from
+    there, in the one that sends them.
+    """
+
+    check_key_change(key_store, destination.key, destination.name, public_key)
+    if missing_versions:
+        name = store.get_project()['name']
+        check_key_change(key_store, store.key, name, public_key)
+
+
+def check_source_key(store: ProjectStore, key_store: KeyStore) -> None:
+    """
+    Raise an error if a new copy of the project would get a key that replaced a
+    registered one.
+    """
+
+    public_key = get_settings(store.get_versions()[0]).get('public_key')
+    check_key_change(
+        key_store,
+        store.key,
+        store.get_project()['name'],
+        normalize_public_key(public_key) if public_key else None,
+    )
+
+
 def create_copy(
     store: ProjectStore,
     client: KpiClient,
@@ -288,6 +323,20 @@ def create_copy(
         if on_progress:
             on_progress(done, len(files))
     return asset_uid
+
+
+def get_final_public_key(
+    store: ProjectStore, destination: Destination, missing_versions: list[dict]
+) -> str | None:
+    """
+    Return the key that the submissions will be encrypted with, if any: the one of
+    the last version that the project gets, or else the one of its form.
+    """
+
+    if not missing_versions:
+        return destination.get_public_key()
+    final_settings = get_settings({'content': missing_versions[-1]['content']})
+    return normalize_public_key(final_settings.get('public_key') or '') or None
 
 
 def get_missing_versions(store: ProjectStore, destination: Destination) -> list[dict]:
@@ -369,13 +418,13 @@ def push_export(
     if options.can_send_drafts:
         submissions += export.drafts
     has_encrypted_submissions = any(s.is_encrypted for s in submissions)
+    public_key = destination.get_public_key()
+    check_key_change(key_store, destination.key, destination.name, public_key)
     private_keys = []
     if has_encrypted_submissions:
         private_keys = _load_destination_keys(destination, key_store, get_passphrase)
 
-    sender = _Sender(
-        store, destination, destination.get_public_key(), private_keys, options
-    )
+    sender = _Sender(store, destination, public_key, private_keys, options)
     sender.check_confidentiality(has_encrypted_submissions)
     report = sender.report
     report.root_uuids = export.root_uuids
@@ -439,11 +488,8 @@ def push_project(
 
     destination.check_can_receive(store.is_copy(destination.key))
     missing_versions = get_missing_versions(store, destination)
-    if missing_versions:
-        final_settings = get_settings({'content': missing_versions[-1]['content']})
-        public_key = normalize_public_key(final_settings.get('public_key') or '')
-    else:
-        public_key = destination.get_public_key()
+    public_key = get_final_public_key(store, destination, missing_versions)
+    check_final_key(store, destination, key_store, public_key, missing_versions)
 
     deliveries = store.get_deliveries(destination.key)
     pending_entries = get_pending_entries(store, destination.key)

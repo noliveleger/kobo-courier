@@ -10,9 +10,9 @@ from kobo_courier.api.constants import MAX_ATTEMPTS_WHEN_BUSY
 from kobo_courier.api.kpi import KpiClient
 from kobo_courier.api.openrosa import OpenRosaClient
 from kobo_courier.constants import DEFAULT_THREADS, MAX_USELESS_PAUSES
-from kobo_courier.crypto import generate_key_pair
+from kobo_courier.crypto import generate_key_pair, normalize_public_key
 from kobo_courier.enketo import open_export
-from kobo_courier.exceptions import CourierError
+from kobo_courier.exceptions import CourierError, KeyChangedError
 from kobo_courier.keys import KeyStore
 from kobo_courier.services.decrypt import MissingKeyError, decrypt_project
 from kobo_courier.services.destination import Destination
@@ -20,6 +20,7 @@ from kobo_courier.services.pull import pull_project
 from kobo_courier.services.push import (
     PushOptions,
     PushReport,
+    check_source_key,
     create_copy,
     get_pending_entries,
     push_export,
@@ -582,6 +583,8 @@ def test_encrypted_data_is_encrypted_again(
     # What was received is now the original of another transfer
     second_store = _pull_from(destination_server, key_store, tmp_path, encrypted_form)
     other_server = FakeDestination()
+    # Not the project that received them, which uses the first key now
+    other_server.url = 'https://third.example.org'
     with pytest.raises(CourierError, match='not an encrypted project'):
         _deploy_and_send(second_store, key_store, other_server, _form('photo_c'))
     assert other_server.submissions == {}
@@ -605,6 +608,43 @@ def test_encrypted_data_is_encrypted_again(
     root = etree.fromstring((directory / 'submission.xml').read_bytes())
     assert root.findtext('name') == 'Zoé'
     assert root.findtext('meta/instanceID') == 'uuid:uuid-1'
+
+
+def test_push_refuses_key_that_changed(
+    server, store, key_store, destination_server, tmp_path
+):
+    """
+    The data would be encrypted here for whoever replaced the key of the form.
+    """
+
+    key = key_store.create(tmp_path / 'key.pem')
+    server.add_submission(1, 'uuid-1', _xml('uuid-1', 'v3'))
+    _pull(server, store, key_store)
+    destination_server.deploy(_form('photo_c', public_key=key.public_key))
+    assert _send(store, key_store, destination_server).sent == 1
+
+    _, other_public_key = generate_key_pair()
+    other_form = _form(
+        'photo_c', public_key=normalize_public_key(other_public_key.decode())
+    )
+    destination_server.deploy(other_form)
+    server.add_submission(2, 'uuid-2', _xml('uuid-2', 'v3'))
+    _pull(server, store, key_store)
+    with pytest.raises(KeyChangedError, match='not registered') as error:
+        _send(store, key_store, destination_server)
+    assert (error.value.asset_uid, error.value.previous_key_names) == (
+        COPY_UID,
+        ['key'],
+    )
+    assert len(destination_server.submissions) == 1
+
+    # Nor can the project that sends them pass its new key to a new copy
+    key_form = _form('photo_c', public_key=key.public_key)
+    server.versions = {'v5': other_form, 'v4': key_form, **server.versions}
+    _pull(server, store, key_store)
+    key_store.link(key.public_key, store.key, 'Survey')
+    with pytest.raises(KeyChangedError):
+        check_source_key(store, key_store)
 
 
 def test_enketo_export(tmp_path, store, key_store, destination_server):
