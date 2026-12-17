@@ -40,8 +40,27 @@ SUBMISSION_FILENAME = 'submission.xml'
 # AES-256
 AES_KEY_SIZE = 32
 CHUNK_SIZE = 1024 * 1024
-# The one of the instructions of KoboToolbox
-RSA_KEY_SIZE = 2048
+# Of the keys that the application creates: about 128 bits of security, as much as
+# NIST asks for after 2030
+RSA_KEY_SIZE = 3072
+# The one of the instructions of KoboToolbox, so most forms have it
+MIN_RSA_KEY_SIZE = 2048
+# scrypt, which protects a private key with its passphrase. OWASP recommends one of
+# N = 2^17 with p = 1, or N = 2^14 with p = 5, which costs as much. The second one
+# takes 16 MiB, so OpenSSL can still read the key: it refuses more than 32 MiB
+SCRYPT_COST = 2**14
+SCRYPT_BLOCK_SIZE = 8
+SCRYPT_PARALLELIZATION = 5
+SCRYPT_SALT_SIZE = 16
+# DER encoding of the object identifiers of a private key that scrypt protects, see
+# RFC 7914
+PBES2_OID = bytes.fromhex('06092a864886f70d01050d')
+SCRYPT_OID = bytes.fromhex('06092b06010401da47040b')
+AES_256_CBC_OID = bytes.fromhex('060960864801650304012a')
+DER_INTEGER = 0x02
+DER_OCTET_STRING = 0x04
+DER_SEQUENCE = 0x30
+PEM_LINE_LENGTH = 64
 ENCRYPTED_SUFFIX = '.enc'
 # Those of the envelopes of Collect and Enketo
 ENVELOPE_NAMESPACE = 'http://opendatakit.org/submissions'

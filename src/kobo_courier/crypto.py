@@ -28,16 +28,30 @@ from cryptography.hazmat.primitives.asymmetric.rsa import (
 )
 from cryptography.hazmat.primitives.ciphers import Cipher
 from cryptography.hazmat.primitives.ciphers.algorithms import AES
+from cryptography.hazmat.primitives.ciphers.modes import CBC
+from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 from cryptography.hazmat.primitives.padding import PKCS7
 from lxml import etree
 
 from kobo_courier.constants import (
+    AES_256_CBC_OID,
     AES_KEY_SIZE,
     CHUNK_SIZE,
+    DER_INTEGER,
+    DER_OCTET_STRING,
+    DER_SEQUENCE,
     ENCRYPTED_SUFFIX,
     ENVELOPE_NAMESPACE,
+    MIN_RSA_KEY_SIZE,
     OPENROSA_NAMESPACE,
+    PBES2_OID,
+    PEM_LINE_LENGTH,
     RSA_KEY_SIZE,
+    SCRYPT_BLOCK_SIZE,
+    SCRYPT_COST,
+    SCRYPT_OID,
+    SCRYPT_PARALLELIZATION,
+    SCRYPT_SALT_SIZE,
     SUBMISSION_FILENAME,
 )
 from kobo_courier.exceptions import DecryptionError, PassphraseError, WrongKeyError
@@ -245,15 +259,14 @@ def generate_key_pair(passphrase: str | None = None) -> tuple[bytes, bytes]:
     """
 
     private_key = generate_private_key(public_exponent=65537, key_size=RSA_KEY_SIZE)
-    private_pem = private_key.private_bytes(
-        serialization.Encoding.PEM,
-        serialization.PrivateFormat.PKCS8,
-        (
-            serialization.BestAvailableEncryption(passphrase.encode())
-            if passphrase
-            else serialization.NoEncryption()
-        ),
-    )
+    if passphrase:
+        private_pem = protect_private_key(private_key, passphrase)
+    else:
+        private_pem = private_key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
     public_pem = private_key.public_key().public_bytes(
         serialization.Encoding.PEM,
         serialization.PublicFormat.SubjectPublicKeyInfo,
@@ -311,8 +324,13 @@ def load_public_key(text: str) -> RSAPublicKey:
         )
     except ValueError as e:
         raise DecryptionError('This file is not a PEM public key') from e
-    if not isinstance(public_key, RSAPublicKey) or public_key.key_size < RSA_KEY_SIZE:
-        raise DecryptionError(f'An RSA key of at least {RSA_KEY_SIZE} bits is needed')
+    if (
+        not isinstance(public_key, RSAPublicKey)
+        or public_key.key_size < MIN_RSA_KEY_SIZE
+    ):
+        raise DecryptionError(
+            f'An RSA key of at least {MIN_RSA_KEY_SIZE} bits is needed'
+        )
     return public_key
 
 
@@ -323,6 +341,66 @@ def normalize_public_key(text: str) -> str:
     """
 
     return re.sub(r'-----[^-]+-----|\s+', '', text)
+
+
+def protect_private_key(private_key: RSAPrivateKey, passphrase: str) -> bytes:
+    """
+    Return the private key in PEM format, encrypted with a key that scrypt derives
+    from the passphrase, as `openssl pkcs8 -topk8 -scrypt` does. See RFC 7914.
+
+    `cryptography` can only derive it with PBKDF2 and 2048 iterations, which a
+    graphics card tries millions of times a second. scrypt also needs memory.
+    """
+
+    salt = os.urandom(SCRYPT_SALT_SIZE)
+    iv = os.urandom(AES.block_size // 8)
+    kdf = Scrypt(
+        salt=salt,
+        length=AES_KEY_SIZE,
+        n=SCRYPT_COST,
+        r=SCRYPT_BLOCK_SIZE,
+        p=SCRYPT_PARALLELIZATION,
+    )
+    encryptor = Cipher(AES(kdf.derive(passphrase.encode())), CBC(iv)).encryptor()
+    padder = PKCS7(AES.block_size).padder()
+    der = private_key.private_bytes(
+        serialization.Encoding.DER,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+    encrypted_der = (
+        encryptor.update(padder.update(der) + padder.finalize()) + encryptor.finalize()
+    )
+
+    # EncryptedPrivateKeyInfo, with the parameters of PBES2
+    algorithm = _encode_der_sequence(
+        PBES2_OID,
+        _encode_der_sequence(
+            _encode_der_sequence(
+                SCRYPT_OID,
+                _encode_der_sequence(
+                    _encode_der(DER_OCTET_STRING, salt),
+                    _encode_der_integer(SCRYPT_COST),
+                    _encode_der_integer(SCRYPT_BLOCK_SIZE),
+                    _encode_der_integer(SCRYPT_PARALLELIZATION),
+                ),
+            ),
+            _encode_der_sequence(AES_256_CBC_OID, _encode_der(DER_OCTET_STRING, iv)),
+        ),
+    )
+    info = _encode_der_sequence(algorithm, _encode_der(DER_OCTET_STRING, encrypted_der))
+    text = base64.b64encode(info).decode()
+    lines = [
+        text[i : i + PEM_LINE_LENGTH] for i in range(0, len(text), PEM_LINE_LENGTH)
+    ]
+    return '\n'.join(
+        [
+            '-----BEGIN ENCRYPTED PRIVATE KEY-----',
+            *lines,
+            '-----END ENCRYPTED PRIVATE KEY-----',
+            '',
+        ]
+    ).encode()
 
 
 class _PaddingError(Exception):
@@ -414,6 +492,31 @@ def _decrypt_signature(envelope: Envelope, private_key: RSAPrivateKey) -> bytes 
         return private_key.decrypt(base64.b64decode(envelope.encrypted_signature), OAEP)
     except ValueError:
         return None
+
+
+def _encode_der(tag: int, content: bytes) -> bytes:
+    """
+    Return the DER encoding of a value: its tag, its length, then its content.
+    """
+
+    length = len(content)
+    if length < 0x80:
+        return bytes([tag, length]) + content
+    size = (length.bit_length() + 7) // 8
+    return bytes([tag, 0x80 | size]) + length.to_bytes(size, 'big') + content
+
+
+def _encode_der_integer(value: int) -> bytes:
+    """
+    Return the DER encoding of a positive integer. A leading zero keeps it
+    positive when its first bit is set.
+    """
+
+    return _encode_der(DER_INTEGER, value.to_bytes(value.bit_length() // 8 + 1, 'big'))
+
+
+def _encode_der_sequence(*encoded_values: bytes) -> bytes:
+    return _encode_der(DER_SEQUENCE, b''.join(encoded_values))
 
 
 def _encode_like_forge(text: str) -> bytes:

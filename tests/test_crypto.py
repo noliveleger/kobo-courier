@@ -7,14 +7,17 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
+from kobo_courier.constants import SCRYPT_OID
 from kobo_courier.crypto import (
     Envelope,
     IvScheme,
     SignatureStatus,
     decrypt_submission,
+    generate_key_pair,
     get_public_key_text,
     is_encrypted,
     load_private_key,
+    load_public_key,
     normalize_public_key,
 )
 from kobo_courier.exceptions import DecryptionError, PassphraseError, WrongKeyError
@@ -98,6 +101,54 @@ def test_decrypt_with_another_key(tmp_path):
 
     with pytest.raises(WrongKeyError):
         decrypt_submission(envelope, private_key, tmp_path.joinpath, tmp_path)
+
+
+def test_generate_key_pair():
+    private_pem, public_pem = generate_key_pair()
+
+    private_key = load_private_key(private_pem)
+    assert private_key.key_size == 3072
+    assert get_public_key_text(private_key.public_key()) == normalize_public_key(
+        public_pem.decode()
+    )
+
+
+def test_generate_key_pair_with_passphrase():
+    """
+    The passphrase goes through scrypt, with N = 2^14, r = 8 and p = 5, which
+    OpenSSL can read too. Both `cryptography` and OpenSSL check the encoding.
+    """
+
+    private_pem, _ = generate_key_pair('pässwörd')
+
+    assert private_pem.startswith(b'-----BEGIN ENCRYPTED PRIVATE KEY-----\n')
+    lines = private_pem.decode().strip().splitlines()
+    assert all(len(line) <= 64 for line in lines)
+    der = base64.b64decode(''.join(lines[1:-1]))
+    assert SCRYPT_OID in der
+    # The salt, then N, r and p
+    assert bytes.fromhex('02024000' '020108' '020105') in der
+    assert load_private_key(private_pem, 'pässwörd').key_size == 3072
+    with pytest.raises(PassphraseError):
+        load_private_key(private_pem)
+    with pytest.raises(PassphraseError):
+        load_private_key(private_pem, 'passwörd')
+
+
+@pytest.mark.parametrize('key_size, is_accepted', [(1024, False), (2048, True)])
+def test_load_public_key_size(key_size, is_accepted):
+    """
+    Most forms have a key of 2048 bits, which the instructions of KoboToolbox give.
+    """
+
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=key_size)
+    text = get_public_key_text(private_key.public_key())
+
+    if is_accepted:
+        assert load_public_key(text).key_size == key_size
+    else:
+        with pytest.raises(DecryptionError):
+            load_public_key(text)
 
 
 def test_envelope_must_be_complete():
