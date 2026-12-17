@@ -73,4 +73,4 @@ The errors are also in a CSV file, with the `rootUuid` of each submission.
 
 ---
 
-← Previous: [Encrypted projects](encryption.md) | [Index](README.md) | Next: [Connections and server errors](connections.md) →
+← Previous: [How the data is protected](protection.md) | [Index](README.md) | Next: [Connections and server errors](connections.md) →

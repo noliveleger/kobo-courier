@@ -30,16 +30,30 @@ application which private key to use, and `kobo-courier keys list` shows the pro
 of each key. Private keys are never sent, nor copied: the application only remembers
 where they are.
 
+A name of key has no spaces, e.g. `survey-2026`. New keys are 3072-bit RSA keys;
+2048-bit keys, like those that the documentation of ODK shows, are still accepted.
+
+When the form of a project gets another key, or loses its encryption, the application
+warns, and refuses to send anything to it: see
+[How the data is protected](protection.md#when-the-key-of-a-project-changes).
+`kobo-courier keys remove <name> --project <project uid>` tells it that the project
+does not use that key anymore, without changing anything on the server.
+
 A private key can have a passphrase. It is optional, but without one, whoever gets
 the file can read the data. `keys create` asks for it (Enter for none), and the
-application offers to save it in the keyring of the system (Keychain, on macOS), so
-that it is only typed once. `keys remove` deletes it from there. To add a passphrase
-to a key that has none:
+application offers to save it in the keyring of the system (Credential Manager on
+Windows, Keychain on macOS, Secret Service on Linux), so that it is only typed once.
+`keys remove` deletes it from there. To add a passphrase to a key that has none, with
+OpenSSL 3 or later (`openssl version` tells which one you have):
 
 ```shell
-openssl pkcs8 -topk8 -v2 aes256 -in path/to/MyPrivateKey.pem -out path/to/MyProtectedKey.pem
-kobo-courier keys add path/to/MyProtectedKey.pem
+openssl pkcs8 -topk8 -scrypt -scrypt_N 16384 -scrypt_r 8 -scrypt_p 5 -in path/to/MyPrivateKey.pem -out path/to/MyProtectedKey.pem
+kobo-courier keys add path/to/MyProtectedKey.pem --name <the same name>
 ```
+
+> [!NOTE]
+> **macOS:** the `openssl` command that comes with the system is LibreSSL, which
+> cannot do it. Install OpenSSL 3, e.g. with Homebrew, and use its `openssl`.
 
 Delete the first file only once the second one works. **Whoever loses the private key loses the data.**
 
@@ -55,4 +69,4 @@ Two bugs of Enketo are worked around:
 
 ---
 
-← Previous: [Downloading submissions](download.md) | [Index](README.md) | Next: [Sending submissions](transfer.md) →
+← Previous: [Downloading submissions](download.md) | [Index](README.md) | Next: [How the data is protected](protection.md) →

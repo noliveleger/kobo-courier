@@ -65,6 +65,8 @@ kobo-courier push <project uid> --to-account <other account>
 - [Installation](docs/installation.md)
 - [Downloading submissions](docs/download.md): accounts, private keys, updates
 - [Encrypted projects](docs/encryption.md): create the keys, encrypt a project, passphrases
+- [How the data is protected](docs/protection.md): what is encrypted, what is not, and
+  the limits of KoboCollect and Enketo
 - [Sending submissions](docs/transfer.md): to another project, account or server, or from a
   ZIP file of Enketo. What is kept and what is lost
 - [Connections and server errors](docs/connections.md): how fast it goes, why it stops
