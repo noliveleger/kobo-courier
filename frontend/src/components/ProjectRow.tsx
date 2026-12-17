@@ -32,6 +32,8 @@ interface ProjectRowProps {
 }
 
 const STEPS = { download: 'Downloading', decrypt: 'Decrypting', send: 'Sending' }
+// Download, Update and Cancel take the same place, so that nothing moves in the row
+const ACTION_WIDTH = 120
 
 export function ProjectRow({ project, isRunning, isCancelling, progress, pause, ...actions }: ProjectRowProps) {
   const isDownloaded = project.downloadedCount > 0
@@ -102,6 +104,7 @@ export function ProjectRow({ project, isRunning, isCancelling, progress, pause, 
             <Button
               variant='light'
               size='sm'
+              w={ACTION_WIDTH}
               leftSection={<IconX size={16} />}
               disabled={isCancelling}
               onClick={actions.onCancel}
@@ -115,6 +118,7 @@ export function ProjectRow({ project, isRunning, isCancelling, progress, pause, 
                 <Button
                   variant='light'
                   size='sm'
+                  w={ACTION_WIDTH}
                   leftSection={<IconDownload size={16} />}
                   disabled={Boolean(project.pullRefusal)}
                   onClick={actions.onPull}
