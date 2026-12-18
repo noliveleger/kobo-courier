@@ -6,7 +6,7 @@
 # From an XLSForm, which creates the project on the current account...
 kobo-courier encrypt path/to/MyForm.xlsx
 
-# ... or from an existing project, as long as it has no submissions
+# ... or from an existing project, as long as it has no submissions and is not archived
 kobo-courier encrypt <project uid>
 ```
 

@@ -47,6 +47,14 @@ class RegisteredKey:
     def fingerprint(self) -> str:
         return get_fingerprint(self.public_key)
 
+    @property
+    def has_file(self) -> bool:
+        """
+        Tell whether the private key is still there, e.g. its drive is plugged in.
+        """
+
+        return os.path.isfile(self.path)
+
 
 class KeyStore:
     """

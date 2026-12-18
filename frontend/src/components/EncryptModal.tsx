@@ -1,5 +1,5 @@
-import { Alert, Button, Center, Group, Loader, Modal, Select, Stack, Text, TextInput } from '@mantine/core'
-import { useCallback, useEffect, useState } from 'react'
+import { Alert, Button, Center, Group, Loader, Modal, Radio, Select, Stack, Text, TextInput } from '@mantine/core'
+import { useEffect, useState } from 'react'
 import { type EncryptionPlan, type Key, type Project, api } from '../api'
 import { notifySuccess } from '../notify'
 import { FilePicker } from './FilePicker'
@@ -9,14 +9,17 @@ const NEW_KEY = ':new'
 const OWN_KEY = ':own'
 
 interface EncryptModalProps {
-  /** A project without submissions. Otherwise, an XLSForm is asked for. */
+  /** The project to encrypt. Otherwise, one of `projects` or an XLSForm is asked for. */
   project?: Project
+  /** The projects that can be encrypted. */
+  projects: Project[]
   onClose: () => void
   onEncrypted: () => void
 }
 
 /** Deploys a project whose data is encrypted. */
-export function EncryptModal({ project, onClose, onEncrypted }: EncryptModalProps) {
+export function EncryptModal({ project, projects, onClose, onEncrypted }: EncryptModalProps) {
+  const [isNewProject, setIsNewProject] = useState(true)
   const [source, setSource] = useState(project?.uid ?? '')
   const [plan, setPlan] = useState<EncryptionPlan>()
   const [keys, setKeys] = useState<Key[]>([])
@@ -25,23 +28,27 @@ export function EncryptModal({ project, onClose, onEncrypted }: EncryptModalProp
   const [error, setError] = useState<string>()
   const [isLoading, setIsLoading] = useState(false)
 
-  const prepare = useCallback(async (newSource: string) => {
+  useEffect(() => {
+    // The plan of another project must not arrive after the one of this project
+    let isObsolete = false
     setError(undefined)
     setPlan(undefined)
-    try {
-      const [newPlan, newKeys] = await Promise.all([api.prepareEncryption(newSource), api.getKeys()])
-      setPlan(newPlan)
-      setKeys(newKeys)
-      setName(newPlan.name)
-      setKeyName(newPlan.keyName)
-    } catch (e) {
-      setError((e as Error).message)
+    if (source) {
+      Promise.all([api.prepareEncryption(source), api.getKeys()]).then(
+        ([newPlan, newKeys]) => {
+          if (isObsolete) return
+          setPlan(newPlan)
+          setKeys(newKeys)
+          setName(newPlan.name)
+          setKeyName(newPlan.keyName)
+        },
+        (e) => !isObsolete && setError((e as Error).message),
+      )
     }
-  }, [])
-
-  useEffect(() => {
-    if (source) prepare(source)
-  }, [source, prepare])
+    return () => {
+      isObsolete = true
+    }
+  }, [source])
 
   async function chooseNewKey(newKeyName: string) {
     setKeys(await api.getKeys())
@@ -64,9 +71,42 @@ export function EncryptModal({ project, onClose, onEncrypted }: EncryptModalProp
   const isAddingKey = keyName === NEW_KEY || keyName === OWN_KEY
 
   return (
-    <Modal opened onClose={onClose} title={project ? `Encrypt ${project.name}` : 'New encrypted project'} size='lg'>
+    <Modal opened onClose={onClose} title={project ? `Encrypt ${project.name}` : 'Encrypt a project'} size='lg'>
       <Stack>
-        {!project && <FilePicker kind='xlsform' label='XLSForm' path={source} onChange={setSource} />}
+        {!project && (
+          <>
+            <Radio.Group
+              label='Project to encrypt'
+              value={isNewProject ? 'new' : 'existing'}
+              onChange={(value) => {
+                setIsNewProject(value === 'new')
+                setSource('')
+              }}
+            >
+              <Stack gap='xs' mt='xs'>
+                <Radio value='new' label='A new project, from an XLSForm' disabled={isLoading} />
+                <Radio
+                  value='existing'
+                  label='One of my projects, as long as it has no submissions'
+                  description={projects.length ? undefined : 'None of them can be encrypted'}
+                  disabled={isLoading || !projects.length}
+                />
+              </Stack>
+            </Radio.Group>
+            {isNewProject ? (
+              <FilePicker kind='xlsform' label='XLSForm' path={source} onChange={setSource} />
+            ) : (
+              <Select
+                label='Project'
+                placeholder='Choose a project'
+                value={source || null}
+                onChange={(value) => setSource(value ?? '')}
+                disabled={isLoading}
+                data={projects.map((item) => ({ value: item.uid, label: `${item.name} (${item.uid})` }))}
+              />
+            )}
+          </>
+        )}
         {source && !plan && !error && (
           <Center h={120}>
             <Loader />

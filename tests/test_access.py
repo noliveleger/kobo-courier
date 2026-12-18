@@ -61,6 +61,13 @@ def test_permissions_that_are_not_listed():
     assert get_encrypt_refusal(project, 'ada') is None
 
 
+def test_archived_project():
+    project = _get_project(deployment__active=False)
+    # Its submissions can still be read
+    assert _get_allowed(project, 'bob') == 'pull'
+    assert get_encrypt_refusal(project, 'bob') == 'it is archived'
+
+
 def _assign(username, codename):
     # With this argument, KPI adds it to the addresses that it returns
     return {

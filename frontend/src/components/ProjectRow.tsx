@@ -12,10 +12,13 @@ import {
   IconX,
 } from '@tabler/icons-react'
 import type { Project, Progress as PullProgress } from '../api'
+import { getEncryptRefusal, getKeyRefusal } from '../refusals'
 import { StatusBadge } from './StatusBadge'
 
 interface ProjectRowProps {
   project: Project
+  /** Shows the button that sends the submissions, which is always in the menu. */
+  hasSendButton: boolean
   isRunning: boolean
   isCancelling: boolean
   progress?: PullProgress
@@ -35,8 +38,17 @@ const STEPS = { download: 'Downloading', decrypt: 'Decrypting', send: 'Sending' 
 // Download, Update and Cancel take the same place, so that nothing moves in the row
 const ACTION_WIDTH = 120
 
-export function ProjectRow({ project, isRunning, isCancelling, progress, pause, ...actions }: ProjectRowProps) {
+export function ProjectRow({
+  project,
+  hasSendButton,
+  isRunning,
+  isCancelling,
+  progress,
+  pause,
+  ...actions
+}: ProjectRowProps) {
   const isDownloaded = project.downloadedCount > 0
+  const downloadRefusal = isDownloaded ? null : 'nothing is downloaded yet'
 
   return (
     <Table.Tr>
@@ -49,8 +61,14 @@ export function ProjectRow({ project, isRunning, isCancelling, progress, pause, 
             </Tooltip>
           ) : (
             project.isEncrypted && (
-              <Tooltip label={project.hasKey ? 'Encrypted, its private key is known' : 'Encrypted'}>
-                {project.hasKey ? <IconKey size={16} /> : <IconLock size={16} />}
+              <Tooltip
+                label={
+                  project.keyNames.length
+                    ? `Encrypted, its private key is ${project.keyNames.join(', ')}`
+                    : 'Encrypted, its private key is not known'
+                }
+              >
+                {project.keyNames.length ? <IconKey size={16} /> : <IconLock size={16} />}
               </Tooltip>
             )
           )}
@@ -128,47 +146,76 @@ export function ProjectRow({ project, isRunning, isCancelling, progress, pause, 
               </Box>
             </Tooltip>
           )}
-          <Menu position='bottom-end'>
+          {hasSendButton && (
+            <Tooltip label={`Cannot be sent: ${downloadRefusal}`} disabled={isDownloaded}>
+              <Box>
+                <Button
+                  variant='light'
+                  size='sm'
+                  leftSection={<IconSend size={16} />}
+                  disabled={!isDownloaded || isRunning}
+                  onClick={actions.onPush}
+                >
+                  Send…
+                </Button>
+              </Box>
+            </Tooltip>
+          )}
+          {/* On the side, it moves up as much as needed to fit in a small window */}
+          <Menu position='left-start' width={320}>
             <Menu.Target>
               <ActionIcon variant='transparent' aria-label={`Other actions on ${project.name}`} disabled={isRunning}>
                 <IconDots size={18} />
               </ActionIcon>
             </Menu.Target>
             <Menu.Dropdown>
-              <Menu.Item leftSection={<IconFolder size={16} />} disabled={!isDownloaded} onClick={actions.onOpenFolder}>
+              <ActionItem icon={IconFolder} refusal={downloadRefusal} onClick={actions.onOpenFolder}>
                 Open the folder
-              </Menu.Item>
-              <Menu.Item
-                leftSection={<IconFileZip size={16} />}
-                disabled={Boolean(project.pushRefusal)}
-                onClick={actions.onSubmitZip}
+              </ActionItem>
+              <Menu.Divider />
+              <Menu.Label>Encryption</Menu.Label>
+              <ActionItem icon={IconLock} refusal={getEncryptRefusal(project)} onClick={actions.onEncrypt}>
+                Encrypt the data…
+              </ActionItem>
+              <ActionItem icon={IconKey} refusal={getKeyRefusal(project)} onClick={actions.onAddKey}>
+                Locate the private key…
+              </ActionItem>
+              <ActionItem
+                icon={IconKeyOff}
+                refusal={project.keyAlert ? null : 'its key did not change'}
+                onClick={actions.onForgetKeys}
               >
-                Submit data from ZIP…
-                {project.pushRefusal && <Text size='xs'>Not possible: {project.pushRefusal}</Text>}
-              </Menu.Item>
-              <Menu.Item leftSection={<IconSend size={16} />} disabled={!isDownloaded} onClick={actions.onPush}>
+                Forget its previous key
+              </ActionItem>
+              <Menu.Divider />
+              <Menu.Label>Transfer</Menu.Label>
+              <ActionItem icon={IconSend} refusal={downloadRefusal} onClick={actions.onPush}>
                 Send to another project…
-              </Menu.Item>
-              {!project.isEncrypted && project.submissionsCount === 0 && !project.encryptRefusal && (
-                <Menu.Item leftSection={<IconLock size={16} />} onClick={actions.onEncrypt}>
-                  Encrypt the data…
-                </Menu.Item>
-              )}
-              {project.isEncrypted && (
-                <Menu.Item leftSection={<IconKey size={16} />} onClick={actions.onAddKey}>
-                  Choose the private key…
-                </Menu.Item>
-              )}
-              {project.keyAlert && (
-                <Menu.Item leftSection={<IconKeyOff size={16} />} onClick={actions.onForgetKeys}>
-                  Forget its previous key
-                  <Text size='xs'>It does not use your keys anymore</Text>
-                </Menu.Item>
-              )}
+              </ActionItem>
+              <ActionItem icon={IconFileZip} refusal={project.pushRefusal} onClick={actions.onSubmitZip}>
+                Submit data from ZIP…
+              </ActionItem>
             </Menu.Dropdown>
           </Menu>
         </Group>
       </Table.Td>
     </Table.Tr>
+  )
+}
+
+interface ActionItemProps {
+  icon: typeof IconLock
+  /** Why it cannot be done, if so: it is shown all the same, so that everybody knows that it exists. */
+  refusal: string | null
+  children: string
+  onClick: () => void
+}
+
+function ActionItem({ icon: Icon, refusal, children, onClick }: ActionItemProps) {
+  return (
+    <Menu.Item leftSection={<Icon size={16} />} disabled={Boolean(refusal)} onClick={onClick}>
+      {children}
+      {refusal && <Text size='xs'>Not possible: {refusal}</Text>}
+    </Menu.Item>
   )
 }

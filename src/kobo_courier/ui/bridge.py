@@ -285,7 +285,6 @@ class Bridge:
         with self._get_client(account) as client:
             projects = list(client.iterate_projects())
             key_changes = find_key_changes(client, self._keys, projects)
-        linked_urls = {url for key in self._keys.get_all() for url in key.projects}
         return [
             {
                 'uid': project['uid'],
@@ -298,13 +297,12 @@ class Bridge:
                 'encryptRefusal': get_encrypt_refusal(project, account.username),
                 'pullRefusal': get_pull_refusal(project, account.username),
                 'pushRefusal': get_push_refusal(project, account.username),
-                'hasKey': f'{account.kpi_url}/{project["uid"]}' in linked_urls,
                 'keyAlert': (
                     str(key_changes[project['uid']])
                     if project['uid'] in key_changes
                     else None
                 ),
-                **self._get_local_counts(account, project['uid']),
+                **self._get_local_state(account, project['uid']),
             }
             for project in projects
         ]
@@ -635,7 +633,7 @@ class Bridge:
             'report': '\n\n'.join(reports),
             'isCancelled': is_cancelled,
             'isComplete': is_complete,
-            **self._get_local_counts(account, asset_uid),
+            **self._get_local_state(account, asset_uid),
         }
 
     @exposed
@@ -825,7 +823,13 @@ class Bridge:
                 self._limiters[kpi_url] = RequestLimiter(threads)
             return self._limiters[kpi_url]
 
-    def _get_local_counts(self, account: Account, asset_uid: str) -> dict:
+    def _get_local_state(self, account: Account, asset_uid: str) -> dict:
+        """
+        Return what this computer has for a project: its submissions, and the names
+        of its private keys.
+        """
+
+        project_url = f'{account.kpi_url}/{asset_uid}'
         try:
             entries = self._get_store(account, asset_uid).get_entries()
         except ProjectNotPulledError:
@@ -835,6 +839,11 @@ class Bridge:
             'stillEncryptedCount': sum(
                 entry.is_encrypted and not entry.is_decrypted for entry in entries
             ),
+            'keyNames': [
+                key.name
+                for key in self._keys.get_all()
+                if project_url in key.projects and key.has_file
+            ],
         }
 
     def _get_on_pause(self, uid: str) -> Callable[[int], None]:

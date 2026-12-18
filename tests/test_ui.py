@@ -145,7 +145,7 @@ def test_pull_encrypted_project(bridge, server, events, answers, tmp_path):
     path = _get_data(bridge.choose_file('key'))
     assert _get_data(bridge.add_key(ASSET_UID, path, '', '', False)) == KEY_PATH.stem
     (project,) = _get_data(bridge.get_projects())
-    assert (project['hasKey'], project['downloadedCount']) == (True, 0)
+    assert (project['keyNames'], project['downloadedCount']) == ([KEY_PATH.stem], 0)
     assert project['keyAlert'] is None
 
     result = _get_data(bridge.pull(ASSET_UID, False))
@@ -165,7 +165,23 @@ def test_pull_encrypted_project(bridge, server, events, answers, tmp_path):
     assert 'is not encrypted anymore' in project['keyAlert']
     _get_data(bridge.unlink_keys(ASSET_UID))
     (project,) = _get_data(bridge.get_projects())
-    assert (project['hasKey'], project['keyAlert']) == (False, None)
+    assert (project['keyNames'], project['keyAlert']) == ([], None)
+
+
+def test_key_names_of_project(bridge, server, tmp_path):
+    add_encrypted_submissions(server)
+    path = tmp_path / 'survey-2026.pem'
+    path.write_bytes(KEY_PATH.read_bytes())
+    # It belongs to the project, but only the download finds out
+    _get_data(bridge.register_key(str(path), '', '', False))
+    (project,) = _get_data(bridge.get_projects())
+    assert project['keyNames'] == []
+    assert _get_data(bridge.pull(ASSET_UID, True))['keyNames'] == ['survey-2026']
+
+    # E.g. its drive is unplugged
+    path.unlink()
+    (project,) = _get_data(bridge.get_projects())
+    assert project['keyNames'] == []
 
 
 def test_passphrase_is_asked_for(

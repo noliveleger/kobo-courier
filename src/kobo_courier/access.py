@@ -25,6 +25,8 @@ def get_encrypt_refusal(project: dict, username: str) -> str | None:
 
     if not _is_allowed(project, username, 'change_asset'):
         return 'your account is not allowed to change it'
+    if get_status(project) == 'archived':
+        return 'it is archived'
     # It must be empty, see `check_can_be_encrypted()`
     if project['has_deployment'] and not _is_allowed(
         project, username, 'view_submissions'

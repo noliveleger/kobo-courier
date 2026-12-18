@@ -4,7 +4,7 @@ import { OwnKeyForm } from './KeyForms'
 
 interface KeyModalProps {
   project: Project
-  onAdded: () => void
+  onAdded: (keyName: string) => void
   onClose: () => void
 }
 
@@ -17,6 +17,7 @@ export function KeyModal({ project, onAdded, onClose }: KeyModalProps) {
           The data of <b>{project.name}</b> is encrypted. Choose the file of its private key: it stays where it is, and
           is never sent.
         </Text>
+        <Text>This does not change the key of the project: the file of any other key is refused.</Text>
         <OwnKeyForm
           register={(path, name, passphrase, isSaved) => api.addKey(project.uid, path, name, passphrase, isSaved)}
           onAdded={onAdded}

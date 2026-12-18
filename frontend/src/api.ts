@@ -82,12 +82,15 @@ export interface PushResult {
   targetName: string
 }
 
-interface LocalCounts {
+/** What this computer has for a project. */
+interface LocalState {
   downloadedCount: number
   stillEncryptedCount: number
+  /** The private keys that it uses, unless their files are not there anymore. */
+  keyNames: string[]
 }
 
-export interface Project extends LocalCounts {
+export interface Project extends LocalState {
   uid: string
   name: string
   owner: string
@@ -99,12 +102,11 @@ export interface Project extends LocalCounts {
   pullRefusal: string | null
   pushRefusal: string | null
   isEncrypted: boolean
-  hasKey: boolean
   /** Why the form is not encrypted with the registered keys anymore, if so. */
   keyAlert: string | null
 }
 
-export interface PullResult extends LocalCounts {
+export interface PullResult extends LocalState {
   newVersionsCount: number
   /** Submissions whose transcripts, translations or analysis changed. */
   supplementsCount: number

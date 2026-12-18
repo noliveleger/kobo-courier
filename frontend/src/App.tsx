@@ -21,7 +21,7 @@ import symbol from './assets/symbol.svg'
 import { AccountForm } from './components/AccountForm'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { KeysModal } from './components/KeysModal'
-import { ProjectList } from './components/ProjectList'
+import { ProjectList, type ProjectTab } from './components/ProjectList'
 import { QuestionModal } from './components/QuestionModal'
 import { SettingsModal } from './components/SettingsModal'
 import { notifyError } from './notify'
@@ -31,7 +31,11 @@ export function App() {
   const [isAdding, setIsAdding] = useState(false)
   const [isForgetting, setIsForgetting] = useState(false)
   const [hasKeys, setHasKeys] = useState(false)
+  // Changes each time that the registered keys may have changed
+  const [keysRevision, setKeysRevision] = useState(0)
   const [hasSettings, setHasSettings] = useState(false)
+  // Here, so that it stays the same with another account
+  const [tab, setTab] = useState<ProjectTab>('encryption')
   const current = state?.accounts.find((account) => account.isCurrent) ?? state?.accounts[0]
 
   useEffect(() => {
@@ -127,7 +131,13 @@ export function App() {
       <Box component='main' flex={1} mih={0} p='xl'>
         {/* Another account has other projects, so the list starts again from nothing */}
         <ErrorBoundary key={current.name}>
-          <ProjectList accounts={state.accounts} currentAccount={current} />
+          <ProjectList
+            accounts={state.accounts}
+            currentAccount={current}
+            keysRevision={keysRevision}
+            tab={tab}
+            onTabChange={setTab}
+          />
         </ErrorBoundary>
       </Box>
       <Text component='footer' size='xs' c='gray.3' px='xl' pb='sm' truncate>
@@ -164,7 +174,14 @@ export function App() {
           </Group>
         </Stack>
       </Modal>
-      {hasKeys && <KeysModal onClose={() => setHasKeys(false)} />}
+      {hasKeys && (
+        <KeysModal
+          onClose={() => {
+            setHasKeys(false)
+            setKeysRevision((previous) => previous + 1)
+          }}
+        />
+      )}
       {hasSettings && (
         <SettingsModal
           account={current}
