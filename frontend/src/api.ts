@@ -223,7 +223,7 @@ export const api = {
   prepareEncryption: (source: string) => call<EncryptionPlan>('prepare_encryption', source),
   preparePush: (source: string, accountName: string, targetUid: string | null) =>
     call<PushPlan>('prepare_push', source, accountName, targetUid),
-  pull: (uid: string, isDecrypted: boolean) => call<PullResult>('pull', uid, isDecrypted),
+  pull: (uid: string) => call<PullResult>('pull', uid),
   push: (source: string, accountName: string, targetUid: string | null, name: string | null, options: PushOptions) =>
     call<PushResult>('push', source, accountName, targetUid, name, options),
   /** Without `name`, the key is called like its file. */

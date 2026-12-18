@@ -140,7 +140,7 @@ def test_supplements_of_account(bridge, server):
 
 def test_pull_encrypted_project(bridge, server, events, answers, tmp_path):
     add_encrypted_submissions(server)
-    assert bridge.pull(ASSET_UID, True)['error']['code'] == 'MissingKeyError'
+    assert bridge.pull(ASSET_UID)['error']['code'] == 'MissingKeyError'
 
     path = _get_data(bridge.choose_file('key'))
     assert _get_data(bridge.add_key(ASSET_UID, path, '', '', False)) == KEY_PATH.stem
@@ -148,19 +148,24 @@ def test_pull_encrypted_project(bridge, server, events, answers, tmp_path):
     assert (project['keyNames'], project['downloadedCount']) == ([KEY_PATH.stem], 0)
     assert project['keyAlert'] is None
 
-    result = _get_data(bridge.pull(ASSET_UID, False))
-    count = len(ENKETO_SUBMISSIONS)
-    assert (result['downloadedCount'], result['stillEncryptedCount']) == (count, count)
-    result = _get_data(bridge.pull(ASSET_UID, True))
-    assert (result['stillEncryptedCount'], result['isComplete']) == (0, True)
+    # The last one waits for the next download
+    last_id, last_submission = server.submissions.popitem()
+    result = _get_data(bridge.pull(ASSET_UID))
+    count = len(ENKETO_SUBMISSIONS) - 1
+    assert (result['downloadedCount'], result['stillEncryptedCount']) == (count, 0)
+    assert result['isComplete']
     assert events[-1] == (
         'progress',
         {'uid': ASSET_UID, 'step': 'decrypt', 'done': count, 'total': count},
     )
 
+    # It was encrypted before the form lost its key
     server.asset['deployment__encrypted'] = False
-    result = _get_data(bridge.pull(ASSET_UID, True))
+    server.submissions[last_id] = last_submission
+    result = _get_data(bridge.pull(ASSET_UID))
     assert 'is not encrypted anymore' in result['keyAlert']
+    assert result['downloadedCount'] == count + 1
+    assert result['stillEncryptedCount'] == 0
     (project,) = _get_data(bridge.get_projects())
     assert 'is not encrypted anymore' in project['keyAlert']
     _get_data(bridge.unlink_keys(ASSET_UID))
@@ -172,17 +177,19 @@ def test_key_names_of_project(bridge, server, tmp_path):
     add_encrypted_submissions(server)
     path = tmp_path / 'survey-2026.pem'
     path.write_bytes(KEY_PATH.read_bytes())
+    last_id, last_submission = server.submissions.popitem()
     # It belongs to the project, but only the download finds out
     _get_data(bridge.register_key(str(path), '', '', False))
     (project,) = _get_data(bridge.get_projects())
     assert project['keyNames'] == []
-    assert _get_data(bridge.pull(ASSET_UID, False))['keyNames'] == ['survey-2026']
+    assert _get_data(bridge.pull(ASSET_UID))['keyNames'] == ['survey-2026']
 
     # E.g. its drive is unplugged
     path.unlink()
     (project,) = _get_data(bridge.get_projects())
     assert project['keyNames'] == []
-    error = bridge.pull(ASSET_UID, True)['error']
+    server.submissions[last_id] = last_submission
+    error = bridge.pull(ASSET_UID)['error']
     assert error['code'] == 'MissingKeyFileError'
     assert str(path) in error['message']
 
@@ -221,11 +228,11 @@ def test_passphrase_is_asked_for(
 
     bridge = create_bridge()
     answers[:] = [('secret', False), (None, False)]
-    assert bridge.pull(ASSET_UID, True)['error']['code'] == 'CancelledError'
+    assert bridge.pull(ASSET_UID)['error']['code'] == 'CancelledError'
 
     events.clear()
     answers[:] = [('wrong', True), ('open sesame', True)]
-    assert _get_data(bridge.pull(ASSET_UID, True))['stillEncryptedCount'] == 0
+    assert _get_data(bridge.pull(ASSET_UID))['stillEncryptedCount'] == 0
     questions = [detail for name, detail in events if name == 'passphrase']
     assert [question['error'] for question in questions] == [
         None,
@@ -244,7 +251,7 @@ def test_passphrase_is_kept_until_the_end(bridge, server, tmp_path):
     path.write_bytes(_protect(private_key, b'open sesame'))
     _get_data(bridge.add_key(ASSET_UID, str(path), '', 'open sesame', False))
     # The page is not asked: there is no answer to give
-    assert _get_data(bridge.pull(ASSET_UID, True))['stillEncryptedCount'] == 0
+    assert _get_data(bridge.pull(ASSET_UID))['stillEncryptedCount'] == 0
 
     (key,) = KeyStore(tmp_path / 'config').get_all()
     assert KeyStore(tmp_path / 'config').get_passphrase(key) is None
@@ -343,7 +350,7 @@ def test_pull(bridge, server, tmp_path):
         f'<{ASSET_UID}><name>Ada</name>'
         f'<meta><instanceID>uuid:uuid-1</instanceID></meta></{ASSET_UID}>',
     )
-    assert '1 new submissions' in _get_data(bridge.pull(ASSET_UID, True))['report']
+    assert '1 new submissions' in _get_data(bridge.pull(ASSET_UID))['report']
     (path,) = tmp_path.glob('storage/*/*/submissions/uuid-1/submission.xml')
     assert 'Ada' in path.read_text(encoding='utf-8')
 
@@ -354,7 +361,7 @@ def test_transfers_of_busy_server(bridge, server, destination_server, events):
         1, 'uuid-1', _xml('v1'), _validation_status={'uid': 'validation_status_on_hold'}
     )
     server.failures = [httpx.Response(502)]
-    assert _get_data(bridge.pull(ASSET_UID, False))['isComplete']
+    assert _get_data(bridge.pull(ASSET_UID))['isComplete']
     pauses = [detail for name, detail in events if name == 'pause']
     assert pauses == [
         {'uid': ASSET_UID, 'seconds': 1},
@@ -396,7 +403,7 @@ def test_push_project(bridge, server, destination_server, events):
     server.supplements['uuid-1'] = {
         'name': {'manual_translation': {'en': {'_versions': [version]}}}
     }
-    assert _get_data(bridge.pull(ASSET_UID, False))['supplementsCount'] == 1
+    assert _get_data(bridge.pull(ASSET_UID))['supplementsCount'] == 1
     url = destination_server.url
     _get_data(bridge.add_account('other', url, url, 'secret'))
     _get_data(bridge.use_account('work'))
@@ -446,7 +453,7 @@ def test_error_log(bridge, server, destination_server, tmp_path):
         uuid = f'uuid-{submission_id}'
         xml = _xml(version_uid).replace('uuid-1', uuid)
         server.add_submission(submission_id, uuid, xml)
-    _get_data(bridge.pull(ASSET_UID, False))
+    _get_data(bridge.pull(ASSET_UID))
     url = destination_server.url
     _get_data(bridge.add_account('other', url, url, 'secret'))
     _get_data(bridge.use_account('work'))

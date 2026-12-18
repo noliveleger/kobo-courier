@@ -591,10 +591,10 @@ class Bridge:
         return key.name
 
     @exposed
-    def pull(self, asset_uid: str, is_decrypted: bool) -> dict:
+    def pull(self, asset_uid: str) -> dict:
         """
-        Download the submissions of a project, decrypt them if asked to, and return
-        what there is on this computer.
+        Download the submissions of a project, decrypt the ones that are encrypted,
+        and return what there is on this computer.
         """
 
         account = self._accounts.get()
@@ -620,7 +620,12 @@ class Bridge:
                     'keyAlert': report.key_change and str(report.key_change),
                 }
                 is_complete = report.is_complete
-                if is_decrypted:
+                # Not `deployment__encrypted`: a project that is not encrypted anymore
+                # may still have encrypted submissions
+                if any(
+                    entry.is_encrypted and not entry.is_decrypted
+                    for entry in store.get_entries()
+                ):
                     report = decrypt_project(
                         store,
                         self._keys,

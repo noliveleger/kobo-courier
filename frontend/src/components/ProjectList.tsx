@@ -100,7 +100,6 @@ export function ProjectList({ accounts, currentAccount, keysRevision, tab, onTab
     try {
       const { report, isCancelled, isComplete, newVersionsCount, supplementsCount, ...changes } = await api.pull(
         project.uid,
-        project.isEncrypted,
       )
       const { downloadedCount, keyAlert } = changes
       update(project.uid, changes)
