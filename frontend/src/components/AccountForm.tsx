@@ -1,6 +1,7 @@
 import { Alert, Button, Group, PasswordInput, Select, Stack, Text, TextInput } from '@mantine/core'
 import { type FormEvent, useState } from 'react'
 import { type AppState, api } from '../api'
+import { RememberCheckbox } from './RememberCheckbox'
 
 const PRIVATE_SERVER = 'private'
 const SERVER_LABELS: Record<string, string> = { global: 'Global', eu: 'European Union' }
@@ -16,6 +17,7 @@ export function AccountForm({ servers, onAdded }: AccountFormProps) {
   const [kcUrl, setKcUrl] = useState('')
   const [name, setName] = useState('')
   const [token, setToken] = useState('')
+  const [isTokenSaved, setIsTokenSaved] = useState(false)
   const [error, setError] = useState<string>()
   const [isLoading, setIsLoading] = useState(false)
   const isPrivate = server === PRIVATE_SERVER
@@ -26,7 +28,7 @@ export function AccountForm({ servers, onAdded }: AccountFormProps) {
     setError(undefined)
     setIsLoading(true)
     try {
-      onAdded(await api.addAccount(name, isPrivate ? kpiUrl : server, kcUrl, token))
+      onAdded(await api.addAccount(name, isPrivate ? kpiUrl : server, kcUrl, token, isTokenSaved))
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -80,14 +82,14 @@ export function AccountForm({ servers, onAdded }: AccountFormProps) {
           label='API token'
           description={
             <Text span size='xs'>
-              In KoboToolbox{address ? ` (${address})` : ''}, under Account settings &gt; Security. It is kept by the
-              system, like your passwords.
+              In KoboToolbox{address ? ` (${address})` : ''}, under Account settings &gt; Security
             </Text>
           }
           value={token}
           onChange={(event) => setToken(event.currentTarget.value)}
           required
         />
+        <RememberCheckbox isSaved={isTokenSaved} onChange={setIsTokenSaved} />
         {error && <Alert type='error'>{error}</Alert>}
         <Group justify='flex-end'>
           <Button type='submit' loading={isLoading}>

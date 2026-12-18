@@ -8,6 +8,12 @@ class AccountError(CourierError):
     pass
 
 
+class MissingTokenError(AccountError):
+    """
+    The API token of an account is not saved, so the user has to give it.
+    """
+
+
 class ApiError(CourierError):
 
     def __init__(self, message: str, status_code: int | None = None):

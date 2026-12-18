@@ -1,7 +1,8 @@
-import { Alert, Button, Checkbox, Group, PasswordInput, Stack, Text, TextInput } from '@mantine/core'
+import { Alert, Button, Group, PasswordInput, Stack, Text, TextInput } from '@mantine/core'
 import { type FormEvent, useEffect, useState } from 'react'
 import { CourierError, api } from '../api'
 import { FilePicker } from './FilePicker'
+import { RememberCheckbox } from './RememberCheckbox'
 
 interface OwnKeyFormProps {
   /** Registers the key, and returns its name. */
@@ -15,7 +16,7 @@ export function OwnKeyForm({ register, onAdded }: OwnKeyFormProps) {
   const [name, setName] = useState('')
   const [needsPassphrase, setNeedsPassphrase] = useState(false)
   const [passphrase, setPassphrase] = useState('')
-  const [isSaved, setIsSaved] = useState(true)
+  const [isSaved, setIsSaved] = useState(false)
   const [error, setError] = useState<string>()
   const [isLoading, setIsLoading] = useState(false)
 
@@ -88,7 +89,7 @@ export function NewKeyForm({ defaultName = '', onCreated }: NewKeyFormProps) {
   const [isPathChosen, setIsPathChosen] = useState(false)
   const [passphrase, setPassphrase] = useState('')
   const [repeatedPassphrase, setRepeatedPassphrase] = useState('')
-  const [isSaved, setIsSaved] = useState(true)
+  const [isSaved, setIsSaved] = useState(false)
   const [error, setError] = useState<string>()
   const [isLoading, setIsLoading] = useState(false)
   const isRepeated = passphrase === repeatedPassphrase
@@ -180,16 +181,6 @@ export function NewKeyForm({ defaultName = '', onCreated }: NewKeyFormProps) {
         </Group>
       </Stack>
     </form>
-  )
-}
-
-function RememberCheckbox({ isSaved, onChange }: { isSaved: boolean; onChange: (isSaved: boolean) => void }) {
-  return (
-    <Checkbox
-      label='Let the system remember it'
-      checked={isSaved}
-      onChange={(event) => onChange(event.currentTarget.checked)}
-    />
   )
 }
 

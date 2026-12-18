@@ -8,7 +8,7 @@ shares its accounts, its keys and its [files](files.md) with the commands.
 
 ```shell
 # The API token is in KoboToolbox, under Account settings > Security. It is asked
-# for, and saved in the keyring of the system
+# for, and you choose whether to save it in the keyring of the system
 kobo-courier accounts add my-account --server eu
 kobo-courier accounts add my-server --kpi-url https://kf.example.org --kc-url https://kc.example.org
 
@@ -26,6 +26,10 @@ kobo-courier pull <project uid>
 # without downloading anything
 kobo-courier pull <project uid> --decrypt
 ```
+
+Without a saved token, each command asks for it, and the window asks once each time it is
+opened. A scheduled task can get it from the `KOBO_COURIER_TOKEN_MY_ACCOUNT` environment
+variable, for an account called `my-account`.
 
 `pull` only downloads what is new or has changed, and carries on where it stopped
 if it was interrupted. That includes the transcripts, the translations and the

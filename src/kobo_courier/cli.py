@@ -21,7 +21,12 @@ from rich.table import Column, Table
 from typer.core import TyperGroup
 
 from kobo_courier.access import get_pull_refusal, get_push_refusal, get_status
-from kobo_courier.accounts import Account, AccountStore, normalize_server_url
+from kobo_courier.accounts import (
+    Account,
+    AccountStore,
+    check_token_owner,
+    normalize_server_url,
+)
 from kobo_courier.api.client import ApiClient
 from kobo_courier.api.kpi import KpiClient
 from kobo_courier.api.openrosa import OpenRosaClient
@@ -40,10 +45,13 @@ from kobo_courier.crypto import (
 )
 from kobo_courier.enketo import EnketoExport, is_export, open_export
 from kobo_courier.exceptions import (
+    AccountError,
+    AuthenticationError,
     ConfidentialityError,
     CourierError,
     KeyChangedError,
     KeyStoreError,
+    MissingTokenError,
     PassphraseError,
 )
 from kobo_courier.keys import (
@@ -186,7 +194,8 @@ def add_account(
     ] = None,
 ):
     """
-    Add an account. Its API token is in the security settings of the account.
+    Add an account. Its API token is in the security settings of the account. It can be
+    saved in the keyring of the system, otherwise each command asks for it.
 
     \b
     Examples:
@@ -208,7 +217,9 @@ def add_account(
     with KpiClient(kpi_url, token) as client:
         username = client.get_username()
     account = AccountStore(get_config_dir()).add(
-        Account(name=name, kpi_url=kpi_url, kc_url=kc_url, username=username), token
+        Account(name=name, kpi_url=kpi_url, kc_url=kc_url, username=username),
+        token,
+        _confirm_saving('API token'),
     )
     console.print(f'Connected to {kpi_url} as [bold]{username}[/bold]')
     if not account.is_current:
@@ -1006,6 +1017,28 @@ def _ask_passphrase(key: RegisteredKey) -> str:
             return passphrase
 
 
+def _ask_token(account: Account) -> str:
+    """
+    Ask for the API token until the server accepts it, and offer to save it.
+    """
+
+    while True:
+        token = typer.prompt(f'API token of {account.name}', hide_input=True).strip()
+        try:
+            with KpiClient(account.kpi_url, token) as client:
+                check_token_owner(account, client.get_username())
+        except (AccountError, AuthenticationError) as e:
+            _warn(str(e))
+            continue
+        try:
+            AccountStore(get_config_dir()).set_token(
+                account, token, _confirm_saving('API token')
+            )
+        except AccountError as e:
+            _warn(str(e))
+        return token
+
+
 def _check_form_keys(
     form_public_key: str, public_key: Path | None, private_key: Path | None
 ) -> None:
@@ -1024,6 +1057,13 @@ def _check_form_keys(
         private_key = Path(path).expanduser() if path else None
     if public_key or private_key:
         _read_keys(public_key, private_key, normalize_public_key(form_public_key))
+
+
+def _confirm_saving(secret: str) -> bool:
+    return typer.confirm(
+        f'Save the {secret} in the keyring of the system, not to type it again?',
+        default=True,
+    )
 
 
 def _confirm_sending(
@@ -1102,13 +1142,17 @@ def _get_account(name: str | None) -> Account:
 
 
 def _get_client(account: Account) -> KpiClient:
-    token = AccountStore(get_config_dir()).get_token(account)
-    return KpiClient(account.kpi_url, token)
+    return KpiClient(account.kpi_url, _get_token(account))
 
 
-def _get_openrosa_client(account: Account) -> OpenRosaClient:
-    token = AccountStore(get_config_dir()).get_token(account)
-    return OpenRosaClient(account.kc_url, token)
+@contextmanager
+def _get_clients(account: Account) -> Iterator[tuple[KpiClient, OpenRosaClient]]:
+    token = _get_token(account)
+    with (
+        KpiClient(account.kpi_url, token) as kpi,
+        OpenRosaClient(account.kc_url, token) as openrosa,
+    ):
+        yield kpi, openrosa
 
 
 def _get_registered_key(name: str) -> RegisteredKey:
@@ -1128,6 +1172,17 @@ def _get_threads(account: Account) -> int:
     return ServerStore(get_config_dir()).get_threads(account.kpi_url)
 
 
+def _get_token(account: Account) -> str:
+    try:
+        return AccountStore(get_config_dir()).get_token(account)
+    except MissingTokenError as e:
+        try:
+            return _ask_token(account)
+        except typer.Abort:
+            # Nobody is there to answer, e.g. in a scheduled task
+            raise e from None
+
+
 def _limit_requests(threads: int, *clients: ApiClient) -> None:
     limiter = RequestLimiter(threads)
     for client in clients:
@@ -1135,13 +1190,9 @@ def _limit_requests(threads: int, *clients: ApiClient) -> None:
 
 
 def _offer_to_save_passphrase(key: RegisteredKey, passphrase: str) -> None:
-    if not typer.confirm(
-        'Save the passphrase in the keyring of the system, not to type it again?',
-        default=True,
-    ):
-        return
+    is_saved = _confirm_saving('passphrase')
     try:
-        KeyStore(get_config_dir()).save_passphrase(key, passphrase)
+        KeyStore(get_config_dir()).set_passphrase(key, passphrase, is_saved)
     except KeyStoreError as e:
         _warn(str(e))
 
@@ -1281,7 +1332,7 @@ def _push_export(
         (asset_uid,) = export.form_ids
 
     threads = threads or _get_threads(account)
-    with _get_client(account) as kpi, _get_openrosa_client(account) as openrosa:
+    with _get_clients(account) as (kpi, openrosa):
         _limit_requests(threads, kpi, openrosa)
         destination = Destination(kpi, openrosa, asset_uid)
         destination.check_can_receive()
@@ -1325,7 +1376,7 @@ def _push_project(
     title = name or store.get_project()['name']
     # Older versions of the application did not save what is sent
     store.initialize()
-    with _get_client(account) as kpi, _get_openrosa_client(account) as openrosa:
+    with _get_clients(account) as (kpi, openrosa):
         _limit_requests(threads, kpi, openrosa)
         key_store = KeyStore(get_config_dir())
         if asset_uid:

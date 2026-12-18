@@ -2,10 +2,12 @@ import functools
 import shutil
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import typer
 
@@ -15,7 +17,12 @@ from kobo_courier.access import (
     get_push_refusal,
     get_status,
 )
-from kobo_courier.accounts import Account, AccountStore, normalize_server_url
+from kobo_courier.accounts import (
+    Account,
+    AccountStore,
+    check_token_owner,
+    normalize_server_url,
+)
 from kobo_courier.api.kpi import KpiClient
 from kobo_courier.api.openrosa import OpenRosaClient
 from kobo_courier.cancellation import Cancellation
@@ -23,9 +30,12 @@ from kobo_courier.constants import MAX_THREADS, PUBLIC_SERVERS
 from kobo_courier.crypto import load_private_key, normalize_public_key
 from kobo_courier.enketo import is_export, open_export
 from kobo_courier.exceptions import (
+    AccountError,
+    ApiError,
     CancelledError,
     CourierError,
     KeyStoreError,
+    MissingTokenError,
     PassphraseError,
     ProjectNotPulledError,
 )
@@ -108,25 +118,34 @@ class Bridge:
     ):
         # Without the underscore, pywebview would expose the attributes too
         self._accounts = AccountStore(config_dir)
+        # What the user answered to a question, and whether the system remembers it
+        self._answer: tuple[str | None, bool] = (None, False)
+        self._answered = threading.Event()
         self._choose_file = choose_file
+        # `{name of the account: how many times its token was not given}`
+        self._closed_token_questions: Counter[str] = Counter()
         self._create_client = create_client
         self._create_openrosa_client = create_openrosa_client
         self._emit = emit
-        self._is_passphrase_saved = False
         self._keys = KeyStore(config_dir)
         # `{address of KPI: what all the transfers with this server share}`
         self._limiters: dict[str, RequestLimiter] = {}
         self._lock = threading.Lock()
-        self._passphrase: str | None = None
-        self._passphrase_answered = threading.Event()
-        self._passphrase_lock = threading.Lock()
+        self._question_lock = threading.Lock()
         # `{uid of the project that is processed: what stops it}`
         self._running: dict[str, Cancellation] = {}
         self._servers = ServerStore(config_dir)
         self._storage_dir = storage_dir
 
     @exposed
-    def add_account(self, name: str, server: str, kc_url: str, token: str) -> dict:
+    def add_account(
+        self,
+        name: str,
+        server: str,
+        kc_url: str,
+        token: str,
+        is_token_saved: bool = False,
+    ) -> dict:
         """
         `server` is the name of a public one, or the address of KPI.
         """
@@ -142,6 +161,7 @@ class Bridge:
                 name=name.strip(), kpi_url=kpi_url, kc_url=kc_url, username=username
             ),
             token,
+            is_token_saved,
         )
         self._accounts.use(account.name)
         return self._get_state()
@@ -164,19 +184,18 @@ class Bridge:
                 name or None,
                 passphrase or None,
             )
-        if passphrase and is_saved:
-            self._keys.save_passphrase(key, passphrase)
+        if passphrase:
+            self._set_passphrase(key, passphrase, is_saved)
         return key.name
 
     @exposed
-    def answer_passphrase(self, passphrase: str | None, is_saved: bool) -> None:
+    def answer_question(self, answer: str | None, is_saved: bool) -> None:
         """
-        Answer the event `passphrase`. `None` gives up.
+        Answer the event `passphrase` or `token`. `None` gives up.
         """
 
-        self._passphrase = passphrase
-        self._is_passphrase_saved = is_saved
-        self._passphrase_answered.set()
+        self._answer = (answer, is_saved)
+        self._answered.set()
 
     @exposed
     def cancel(self, source: str, target_uid: str | None) -> None:
@@ -218,8 +237,8 @@ class Bridge:
         """
 
         key = self._keys.create(Path(path), name, passphrase or None)
-        if passphrase and is_saved:
-            self._keys.save_passphrase(key, passphrase)
+        if passphrase:
+            self._set_passphrase(key, passphrase, is_saved)
         return key.name
 
     @exposed
@@ -561,8 +580,8 @@ class Bridge:
         """
 
         key = self._keys.add(Path(path), name or None, passphrase or None)
-        if passphrase and is_saved:
-            self._keys.save_passphrase(key, passphrase)
+        if passphrase:
+            self._set_passphrase(key, passphrase, is_saved)
         return key.name
 
     @exposed
@@ -691,39 +710,86 @@ class Bridge:
         self._accounts.use(name)
         return self._get_state()
 
-    def _ask_passphrase(self, key: RegisteredKey) -> str:
+    def _ask(
+        self, question: str, detail: dict, check: Callable[[str], None]
+    ) -> tuple[str | None, bool]:
         """
-        Ask the page for the passphrase until it opens the key.
+        Ask the page for a secret until `check()` accepts it, or until the user gives
+        up. Return it, and whether the system has to remember it.
+
+        `_question_lock` is needed: the page shows one question at a time.
         """
 
-        pem = Path(key.path).read_bytes()
         error = None
-        # One question at a time, two projects may need their key together
-        with self._passphrase_lock:
-            while True:
-                self._passphrase_answered.clear()
-                self._emit('passphrase', {'key': key.name, 'error': error})
-                self._passphrase_answered.wait()
-                passphrase, self._passphrase = self._passphrase, None
-                if passphrase is None:
-                    raise CancelledError('The submissions are still encrypted')
-                try:
-                    load_private_key(pem, passphrase)
-                except PassphraseError as e:
-                    error = str(e)
-                    continue
-                if self._is_passphrase_saved:
-                    try:
-                        self._keys.save_passphrase(key, passphrase)
-                    except KeyStoreError as e:
-                        self._emit('warning', str(e))
+        while True:
+            self._answered.clear()
+            self._emit(question, {**detail, 'error': error})
+            self._answered.wait()
+            (answer, is_saved), self._answer = self._answer, (None, False)
+            if answer is None:
+                return None, False
+            try:
+                check(answer)
+            except (AccountError, ApiError, PassphraseError) as e:
+                error = str(e)
+                continue
+            return answer, is_saved
+
+    def _ask_passphrase(self, key: RegisteredKey) -> str:
+        pem = Path(key.path).read_bytes()
+        with self._question_lock:
+            # Another project that needs the same key may have asked in the meantime
+            if passphrase := self._keys.get_passphrase(key):
                 return passphrase
+            passphrase, is_saved = self._ask(
+                'passphrase',
+                {'key': key.name},
+                lambda answer: load_private_key(pem, answer),
+            )
+            if passphrase is None:
+                raise CancelledError('The submissions are still encrypted')
+            self._set_passphrase(key, passphrase, is_saved)
+            return passphrase
+
+    def _ask_token(self, account: Account) -> str:
+        def _check(token: str) -> None:
+            with self._create_client(account.kpi_url, token.strip()) as client:
+                check_token_owner(account, client.get_username())
+
+        closed_count = self._closed_token_questions[account.name]
+        with self._question_lock:
+            # The page often needs several things at once from the same account
+            try:
+                return self._accounts.get_token(account)
+            except MissingTokenError:
+                pass
+            token = None
+            if closed_count == self._closed_token_questions[account.name]:
+                token, is_saved = self._ask(
+                    'token',
+                    {
+                        'account': account.name,
+                        'username': account.username,
+                        'host': urlsplit(account.kpi_url).netloc,
+                    },
+                    _check,
+                )
+            if token is None:
+                self._closed_token_questions[account.name] += 1
+                raise CancelledError(f'The API token of {account.name!r} is needed')
+            token = token.strip()
+            try:
+                self._accounts.set_token(account, token, is_saved)
+            except AccountError as e:
+                self._emit('warning', str(e))
+                self._accounts.set_token(account, token, is_saved=False)
+            return token
 
     def _get_client(
         self, account: Account | None = None, cancellation: Cancellation | None = None
     ) -> KpiClient:
         account = account or self._accounts.get()
-        token = self._accounts.get_token(account)
+        token = self._get_token(account)
         client = self._create_client(account.kpi_url, token)
         if cancellation:
             client.cancellation = cancellation
@@ -781,7 +847,7 @@ class Bridge:
     def _get_openrosa_client(
         self, account: Account, cancellation: Cancellation | None = None
     ) -> OpenRosaClient:
-        token = self._accounts.get_token(account)
+        token = self._get_token(account)
         client = self._create_openrosa_client(account.kc_url, token)
         if cancellation:
             client.cancellation = cancellation
@@ -825,6 +891,12 @@ class Bridge:
     def _get_store(self, account: Account, asset_uid: str) -> ProjectStore:
         return ProjectStore(self._storage_dir, account.kpi_url, asset_uid)
 
+    def _get_token(self, account: Account) -> str:
+        try:
+            return self._accounts.get_token(account)
+        except MissingTokenError:
+            return self._ask_token(account)
+
     @contextmanager
     def _run(
         self, asset_uid: str, account: Account | None = None
@@ -845,3 +917,12 @@ class Bridge:
         finally:
             with self._lock:
                 del self._running[asset_uid]
+
+    def _set_passphrase(
+        self, key: RegisteredKey, passphrase: str, is_saved: bool
+    ) -> None:
+        try:
+            self._keys.set_passphrase(key, passphrase, is_saved)
+        except KeyStoreError as e:
+            # It is kept until the application is closed, like the ones not to save
+            self._emit('warning', str(e))

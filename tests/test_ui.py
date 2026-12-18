@@ -1,5 +1,6 @@
 import csv
 import json
+import threading
 import zipfile
 from pathlib import Path
 
@@ -25,33 +26,60 @@ from tests.fake_destination import COPY_UID, FakeDestination
 from tests.fake_server import ASSET_UID, FakeKpi
 
 
+class _SpiedLock:
+    def __init__(self, waiting_calls):
+        self._lock = threading.Lock()
+        self._waiting_calls = waiting_calls
+
+    def __enter__(self):
+        self._waiting_calls.release()
+        self._lock.acquire()
+
+    def __exit__(self, *args):
+        self._lock.release()
+
+
 @pytest.fixture
 def answers():
     """
-    What the user answers each time that the page asks for a passphrase.
+    What the user answers each time that the page asks for a passphrase or a token.
     """
 
     return []
 
 
 @pytest.fixture
-def bridge(tmp_path, server, destination_server, events, answers):
-    def _emit(name, detail):
-        events.append((name, detail))
-        if name == 'passphrase':
-            bridge.answer_passphrase(*answers.pop(0))
-
-    servers = {s.url: s for s in (server, destination_server)}
-    bridge = Bridge(
-        tmp_path / 'config',
-        tmp_path / 'storage',
-        _emit,
-        lambda kind, filename: str(KEY_PATH),
-        lambda url, token: KpiClient(url, token, servers[url].transport),
-        lambda url, token: OpenRosaClient(url, token, servers[url].transport),
-    )
+def bridge(create_bridge, server):
+    bridge = create_bridge()
     _get_data(bridge.add_account('work', server.url, server.url, ' secret '))
     return bridge
+
+
+@pytest.fixture
+def create_bridge(tmp_path, server, destination_server, events, answers):
+    """
+    Open the application. Another call is like opening it again later.
+    """
+
+    servers = {s.url: s for s in (server, destination_server)}
+
+    def _create(emit=None):
+        def _emit(name, detail):
+            events.append((name, detail))
+            if name in ('passphrase', 'token'):
+                bridge.answer_question(*answers.pop(0))
+
+        bridge = Bridge(
+            tmp_path / 'config',
+            tmp_path / 'storage',
+            emit or _emit,
+            lambda kind, filename: str(KEY_PATH),
+            lambda url, token: KpiClient(url, token, servers[url].transport),
+            lambda url, token: OpenRosaClient(url, token, servers[url].transport),
+        )
+        return bridge
+
+    return _create
 
 
 @pytest.fixture
@@ -140,7 +168,9 @@ def test_pull_encrypted_project(bridge, server, events, answers, tmp_path):
     assert (project['hasKey'], project['keyAlert']) == (False, None)
 
 
-def test_passphrase_is_asked_for(bridge, server, events, answers, tmp_path):
+def test_passphrase_is_asked_for(
+    create_bridge, bridge, server, events, answers, tmp_path
+):
     add_encrypted_submissions(server)
     key_store = KeyStore(tmp_path / 'config')
     path = tmp_path / 'protected.pem'
@@ -150,7 +180,8 @@ def test_passphrase_is_asked_for(bridge, server, events, answers, tmp_path):
     assert error['code'] == 'PassphraseError'
     _get_data(bridge.add_key(ASSET_UID, str(path), '', 'open sesame', False))
 
-    answers[:] = [(None, False)]
+    bridge = create_bridge()
+    answers[:] = [('secret', False), (None, False)]
     assert bridge.pull(ASSET_UID, True)['error']['code'] == 'CancelledError'
 
     events.clear()
@@ -165,6 +196,91 @@ def test_passphrase_is_asked_for(bridge, server, events, answers, tmp_path):
     # It was saved, the page is not asked anymore
     (key,) = key_store.get_all()
     assert key_store.load(key, lambda key: pytest.fail('asked again'))
+
+
+def test_passphrase_is_kept_until_the_end(bridge, server, tmp_path):
+    add_encrypted_submissions(server)
+    path = tmp_path / 'protected.pem'
+    private_key = load_private_key(KEY_PATH.read_bytes())
+    path.write_bytes(_protect(private_key, b'open sesame'))
+    _get_data(bridge.add_key(ASSET_UID, str(path), '', 'open sesame', False))
+    # The page is not asked: there is no answer to give
+    assert _get_data(bridge.pull(ASSET_UID, True))['stillEncryptedCount'] == 0
+
+    (key,) = KeyStore(tmp_path / 'config').get_all()
+    assert KeyStore(tmp_path / 'config').get_passphrase(key) is None
+
+
+def test_token_is_asked_for(create_bridge, bridge, events, answers):
+    _get_data(bridge.get_projects())
+    assert not [name for name, _ in events if name == 'token']
+
+    new_bridge = create_bridge()
+    answers[:] = [(None, False)]
+    assert new_bridge.get_projects()['error'] == {
+        'code': 'CancelledError',
+        'message': "The API token of 'work' is needed",
+    }
+
+    events.clear()
+    answers[:] = [('wrong', True), (' secret ', False)]
+    assert len(_get_data(new_bridge.get_projects())) == 1
+    details = [detail for name, detail in events if name == 'token']
+    assert [detail['error'] for detail in details] == [
+        None,
+        'The server did not accept the API token',
+    ]
+    assert (details[0]['account'], details[0]['username']) == ('work', 'ada')
+    # Kept until the end, not longer
+    _get_data(new_bridge.get_projects())
+
+    answers[:] = [('secret', True)]
+    _get_data(create_bridge().get_projects())
+    _get_data(create_bridge().get_projects())
+
+
+@pytest.mark.parametrize('answer,expected', [(None, 'error'), ('secret', 'data')])
+def test_token_is_asked_for_once(create_bridge, bridge, answer, expected):
+    """
+    The page needs the projects and the plan of a transfer at the same time.
+    """
+
+    questions, results = [], []
+    is_asked = threading.Event()
+    # Released each time that a call is about to wait for its turn
+    waiting_calls = threading.Semaphore(0)
+
+    def _emit(name, detail):
+        questions.append(name)
+        is_asked.set()
+
+    new_bridge = create_bridge(_emit)
+    new_bridge._question_lock = _SpiedLock(waiting_calls)
+    threads = [
+        threading.Thread(
+            target=lambda: results.append(new_bridge.get_projects()), daemon=True
+        )
+        for _ in range(2)
+    ]
+    for thread in threads:
+        thread.start()
+    assert all(waiting_calls.acquire(timeout=10) for _ in threads)
+    assert is_asked.wait(10)
+    new_bridge.answer_question(answer, False)
+    for thread in threads:
+        thread.join(10)
+    assert [list(result) for result in results] == [[expected]] * 2
+    assert questions == ['token']
+
+
+def test_token_of_somebody_else(create_bridge, bridge, answers, events, tmp_path):
+    path = tmp_path / 'config/accounts.json'
+    text = path.read_text(encoding='utf-8')
+    assert '"ada"' in text
+    path.write_text(text.replace('"ada"', '"bob"'), encoding='utf-8')
+    answers[:] = [('secret', False), (None, False)]
+    assert 'error' in create_bridge().get_projects()
+    assert events[-1][1]['error'] == "This API token belongs to 'ada', not to 'bob'"
 
 
 def test_projects_have_a_status(bridge, server):

@@ -147,10 +147,19 @@ export interface PassphraseQuestion {
   error: string | null
 }
 
+export interface TokenQuestion {
+  account: string
+  username: string
+  /** The server of the account. */
+  host: string
+  error: string | null
+}
+
 interface Events {
   passphrase: PassphraseQuestion
   pause: Pause
   progress: Progress
+  token: TokenQuestion
   warning: string
 }
 
@@ -188,13 +197,13 @@ async function call<T>(method: string, ...args: unknown[]): Promise<T> {
 }
 
 export const api = {
-  addAccount: (name: string, server: string, kcUrl: string, token: string) =>
-    call<AppState>('add_account', name, server, kcUrl, token),
+  addAccount: (name: string, server: string, kcUrl: string, token: string, isTokenSaved: boolean) =>
+    call<AppState>('add_account', name, server, kcUrl, token, isTokenSaved),
   /** Without `name`, the key is called like its file. */
   addKey: (uid: string, path: string, name: string, passphrase: string, isSaved: boolean) =>
     call<string>('add_key', uid, path, name, passphrase, isSaved),
-  answerPassphrase: (passphrase: string | null, isSaved: boolean) =>
-    call<null>('answer_passphrase', passphrase, isSaved),
+  /** Answer the event `passphrase` or `token`. `null` gives up. */
+  answerQuestion: (answer: string | null, isSaved: boolean) => call<null>('answer_question', answer, isSaved),
   /** Stop `pull` or `push`, which returns what was done soon after. */
   cancel: (source: string, targetUid: string | null) => call<null>('cancel', source, targetUid),
   chooseFile: (kind: FileKind, filename?: string) => call<string | null>('choose_file', kind, filename ?? null),

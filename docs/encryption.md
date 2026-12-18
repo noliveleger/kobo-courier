@@ -43,6 +43,7 @@ A private key can have a passphrase. It is optional, but without one, whoever ge
 the file can read the data. `keys create` asks for it (Enter for none), and the
 application offers to save it in the keyring of the system (Credential Manager on
 Windows, Keychain on macOS, Secret Service on Linux), so that it is only typed once.
+Otherwise the window keeps it until it is closed, and each command asks for it.
 `keys remove` deletes it from there. To add a passphrase to a key that has none, with
 OpenSSL 3 or later (`openssl version` tells which one you have):
 

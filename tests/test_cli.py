@@ -15,7 +15,11 @@ from kobo_courier.api.kpi import KpiClient
 from kobo_courier.api.openrosa import OpenRosaClient
 from kobo_courier.constants import DEFAULT_THREADS
 from kobo_courier.crypto import load_private_key
-from kobo_courier.exceptions import CourierError, PassphraseError
+from kobo_courier.exceptions import (
+    CourierError,
+    MissingTokenError,
+    PassphraseError,
+)
 from kobo_courier.keys import KeyStore
 from kobo_courier.servers import ServerStore
 from tests.encrypted_project import (
@@ -64,7 +68,7 @@ def test_pull(server, tmp_path):
     )
     arguments = ['accounts', 'add', 'work', '--kpi-url', server.url]
     result = runner.invoke(
-        cli.app, [*arguments, '--kc-url', server.url], input='secret\n'
+        cli.app, [*arguments, '--kc-url', server.url], input='secret\ny\n'
     )
     assert result.exit_code == 0, result.output
     assert 'secret' not in result.output
@@ -273,6 +277,26 @@ def test_push_to_another_account(server, monkeypatch, tmp_path):
     assert error.startswith('uuid-2,') and 'the version v9' in error
 
 
+def test_token_is_saved_if_wanted(server):
+    arguments = ['accounts', 'add', 'work', '--kpi-url', server.url]
+    _invoke(*arguments, '--kc-url', server.url, input='secret\nn\n')
+    # Nobody answers
+    with pytest.raises(MissingTokenError, match='KOBO_COURIER_TOKEN_WORK'):
+        _invoke('projects')
+
+    output = _invoke('projects', input='wrong\nsecret\nn\n')
+    assert 'did not accept the API token' in output
+    assert 'Survey' in output
+    assert 'secret' not in output
+    _invoke('projects', input='secret\ny\n')
+    assert 'API token' not in _invoke('projects')
+
+    # Adding the account again without saving the token deletes the saved one
+    _invoke(*arguments, '--kc-url', server.url, input='secret\nn\n')
+    with pytest.raises(MissingTokenError):
+        _invoke('projects')
+
+
 def test_ui_uses_same_storage_as_commands(monkeypatch, tmp_path):
     directories = []
     monkeypatch.setattr(
@@ -328,7 +352,7 @@ def test_threads_of_server(server, tmp_path):
 def _add_account(server, name):
     arguments = ['accounts', 'add', name, '--kpi-url', server.url]
     result = runner.invoke(
-        cli.app, [*arguments, '--kc-url', server.url], input='secret\n'
+        cli.app, [*arguments, '--kc-url', server.url], input='secret\ny\n'
     )
     assert result.exit_code == 0, result.output
     return result.output

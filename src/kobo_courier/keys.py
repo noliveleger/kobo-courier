@@ -54,11 +54,14 @@ class KeyStore:
 
     Only their location is saved. A key is never copied, so it stays under the
     protection that the user chose for it, e.g. an encrypted USB drive. Its
-    passphrase can be saved, in the keyring of the operating system.
+    passphrase goes to the keyring of the operating system if the user wants.
+    Otherwise it is forgotten with this object.
     """
 
     def __init__(self, config_dir: Path):
         self._path = config_dir / 'keys.json'
+        # The ones that are not in the keyring, `{fingerprint of the key: passphrase}`
+        self._passphrases: dict[str, str] = {}
         # Where the keys that the application creates go, unless the user chooses
         self.directory = config_dir / 'keys'
 
@@ -154,6 +157,9 @@ class KeyStore:
             return []
         return [RegisteredKey(**key) for key in keys]
 
+    def get_passphrase(self, key: RegisteredKey) -> str | None:
+        return self._passphrases.get(key.fingerprint) or _get_saved_passphrase(key)
+
     def link(self, public_key: str, project_url: str, project_name: str) -> None:
         """
         Remember that a project uses the key, if it is registered.
@@ -173,7 +179,7 @@ class KeyStore:
     ) -> RSAPrivateKey:
         """
         Return the private key, asking for its passphrase only when it has one that
-        is not saved.
+        is not known.
         """
 
         try:
@@ -187,12 +193,12 @@ class KeyStore:
             return load_private_key(pem)
         except PassphraseError:
             pass
-        if passphrase := _get_saved_passphrase(key):
+        if passphrase := self.get_passphrase(key):
             try:
                 return load_private_key(pem, passphrase)
             except PassphraseError:
                 # The passphrase of the file was changed since
-                _delete_passphrase(key)
+                self._forget_passphrase(key)
         return load_private_key(pem, get_passphrase(key))
 
     def remove(self, name: str) -> None:
@@ -207,21 +213,29 @@ class KeyStore:
                 raise KeyStoreError(f'There is no key called {name!r}')
             for key in keys:
                 if key.name == name:
-                    _delete_passphrase(key)
+                    self._forget_passphrase(key)
             self._save(others)
 
-    def save_passphrase(self, key: RegisteredKey, passphrase: str) -> None:
+    def set_passphrase(
+        self, key: RegisteredKey, passphrase: str, is_saved: bool
+    ) -> None:
         """
-        Save the passphrase in the keyring, so that `load()` does not ask for it.
+        Keep the passphrase, so that `load()` does not ask for it: in the keyring if
+        `is_saved`. Otherwise, the one that the keyring may have is deleted.
         """
 
+        self._forget_passphrase(key)
+        self._passphrases[key.fingerprint] = passphrase
+        if not is_saved:
+            return
         try:
             keyring.set_password(KEYRING_SERVICE, key.fingerprint, passphrase)
         except keyring.errors.KeyringError as e:
             raise KeyStoreError(
                 f'The passphrase could not be saved in the system keyring ({e}). It '
-                'will be asked for each time'
+                'will be asked for again the next time'
             ) from e
+        del self._passphrases[key.fingerprint]
 
     def unlink(self, name: str, asset_uid: str) -> None:
         """
@@ -243,6 +257,10 @@ class KeyStore:
                 raise KeyStoreError(f'The key {name!r} is not used by {asset_uid}')
             unlinked_key = replace(key, projects=projects)
             self._save([unlinked_key if k == key else k for k in keys])
+
+    def _forget_passphrase(self, key: RegisteredKey) -> None:
+        self._passphrases.pop(key.fingerprint, None)
+        _delete_saved_passphrase(key)
 
     def _save(self, keys: list[RegisteredKey]) -> None:
         write_config_file(self._path, [asdict(key) for key in keys])
@@ -294,7 +312,7 @@ def suggest_key_name(text: str) -> str:
     return _replace_spaces(text.strip()) or DEFAULT_KEY_NAME
 
 
-def _delete_passphrase(key: RegisteredKey) -> None:
+def _delete_saved_passphrase(key: RegisteredKey) -> None:
     try:
         keyring.delete_password(KEYRING_SERVICE, key.fingerprint)
     except keyring.errors.KeyringError:

@@ -134,8 +134,12 @@ def test_load_key(tmp_path):
 
     path = tmp_path / 'protected.pem'
     key = key_store.create(path, passphrase='first')
-    key_store.save_passphrase(key, 'first')
+    key_store.set_passphrase(key, 'first', is_saved=False)
     assert key_store.load(key, _never_called)
+    with pytest.raises(AssertionError):
+        KeyStore(tmp_path / 'config').load(key, _never_called)
+    key_store.set_passphrase(key, 'first', is_saved=True)
+    assert KeyStore(tmp_path / 'config').load(key, _never_called)
 
     # The passphrase of the file changes
     private_key = load_private_key(path.read_bytes(), 'first')
@@ -150,9 +154,10 @@ def test_load_key_without_keyring(tmp_path):
     keyring.set_keyring(FailKeyring())
     key_store = KeyStore(tmp_path / 'config')
     key = key_store.create(tmp_path / 'protected.pem', passphrase='secret')
-    with pytest.raises(KeyStoreError, match='asked for each time'):
-        key_store.save_passphrase(key, 'secret')
     assert key_store.load(key, lambda key: 'secret')
+    with pytest.raises(KeyStoreError, match='asked for again the next time'):
+        key_store.set_passphrase(key, 'secret', is_saved=True)
+    assert key_store.load(key, lambda key: pytest.fail('asked again'))
     key_store.remove(key.name)
 
 
@@ -300,7 +305,9 @@ def account(server, monkeypatch):
         lambda url, token: KpiClient(url, token, server.transport, lambda delay: None),
     )
     arguments = ['accounts', 'add', 'work', '--kpi-url', server.url]
-    result = runner.invoke(cli.app, [*arguments, '--kc-url', KC_URL], input='secret\n')
+    result = runner.invoke(
+        cli.app, [*arguments, '--kc-url', KC_URL], input='secret\ny\n'
+    )
     assert result.exit_code == 0, result.output
 
 

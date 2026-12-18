@@ -21,8 +21,8 @@ import symbol from './assets/symbol.svg'
 import { AccountForm } from './components/AccountForm'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { KeysModal } from './components/KeysModal'
-import { PassphraseModal } from './components/PassphraseModal'
 import { ProjectList } from './components/ProjectList'
+import { QuestionModal } from './components/QuestionModal'
 import { SettingsModal } from './components/SettingsModal'
 import { notifyError } from './notify'
 
@@ -173,7 +173,7 @@ export function App() {
           onClose={() => setHasSettings(false)}
         />
       )}
-      <PassphraseModal />
+      <QuestionModal />
     </Stack>
   )
 }
