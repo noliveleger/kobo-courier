@@ -62,14 +62,20 @@ def add_project_key(
     path: Path,
     name: str | None = None,
     passphrase: str | None = None,
+    must_be_current: bool = False,
 ) -> tuple[RegisteredKey, str]:
     """
     Register the private key of a project, and return it with the name of the
-    project. Any other key is refused.
+    project. Any other key is refused, even a previous one if `must_be_current`.
     """
 
-    project_name = client.get_asset(asset_uid)['name']
-    public_keys = get_public_keys(client, asset_uid)
+    asset = client.get_asset(asset_uid)
+    project_name = asset['name']
+    if must_be_current:
+        public_key = get_deployed_public_key(client, asset)
+        public_keys = [public_key] if public_key else []
+    else:
+        public_keys = get_public_keys(client, asset_uid)
     if not public_keys:
         raise CourierError(f'The project {project_name!r} is not encrypted')
 

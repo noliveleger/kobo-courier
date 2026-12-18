@@ -20,6 +20,7 @@ from kobo_courier.crypto import (
 from kobo_courier.exceptions import (
     KeyMismatchError,
     KeyStoreError,
+    MissingKeyFileError,
     PassphraseError,
 )
 from kobo_courier.paths import (
@@ -193,7 +194,7 @@ class KeyStore:
         try:
             pem = Path(key.path).read_bytes()
         except OSError as e:
-            raise KeyStoreError(
+            raise MissingKeyFileError(
                 f'The private key {key.name!r} is not at {key.path} anymore. Plug in '
                 'its drive, or add it again from its new location'
             ) from e

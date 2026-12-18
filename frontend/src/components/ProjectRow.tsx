@@ -6,28 +6,25 @@ import {
   IconFileZip,
   IconFolder,
   IconKey,
-  IconKeyOff,
   IconLock,
   IconSend,
   IconX,
 } from '@tabler/icons-react'
 import type { Project, Progress as PullProgress } from '../api'
-import { getEncryptRefusal, getKeyRefusal } from '../refusals'
+import { KOBO_Z_INDEX } from '../theme/zIndex'
+import type { ProjectTab } from './ProjectList'
 import { StatusBadge } from './StatusBadge'
 
 interface ProjectRowProps {
   project: Project
-  /** Shows the button that sends the submissions, which is always in the menu. */
-  hasSendButton: boolean
+  /** The actions are the ones of this tab. */
+  tab: ProjectTab
   isRunning: boolean
   isCancelling: boolean
   progress?: PullProgress
   /** Seconds left before a busy server is asked again. */
   pause?: number
-  onAddKey: () => void
   onCancel: () => void
-  onEncrypt: () => void
-  onForgetKeys: () => void
   onOpenFolder: () => void
   onPull: () => void
   onPush: () => void
@@ -37,18 +34,10 @@ interface ProjectRowProps {
 const STEPS = { download: 'Downloading', decrypt: 'Decrypting', send: 'Sending' }
 // Download, Update and Cancel take the same place, so that nothing moves in the row
 const ACTION_WIDTH = 120
+const NOT_DOWNLOADED = 'Nothing is downloaded yet'
 
-export function ProjectRow({
-  project,
-  hasSendButton,
-  isRunning,
-  isCancelling,
-  progress,
-  pause,
-  ...actions
-}: ProjectRowProps) {
+export function ProjectRow({ project, tab, isRunning, isCancelling, progress, pause, ...actions }: ProjectRowProps) {
   const isDownloaded = project.downloadedCount > 0
-  const downloadRefusal = isDownloaded ? null : 'nothing is downloaded yet'
 
   return (
     <Table.Tr>
@@ -56,8 +45,8 @@ export function ProjectRow({
         <Group gap='xs' wrap='nowrap'>
           <Text fw={500}>{project.name}</Text>
           {project.keyAlert ? (
-            <Tooltip label={project.keyAlert} multiline w={360}>
-              <IconAlertTriangle size={16} color='var(--mantine-color-red-6)' aria-label='Its key changed' />
+            <Tooltip label={project.isEncrypted ? 'Its key has changed' : 'Not encrypted anymore'}>
+              <IconAlertTriangle size={18} color='var(--mantine-color-red-6)' />
             </Tooltip>
           ) : (
             project.isEncrypted && (
@@ -146,57 +135,63 @@ export function ProjectRow({
               </Box>
             </Tooltip>
           )}
-          {hasSendButton && (
-            <Tooltip label={`Cannot be sent: ${downloadRefusal}`} disabled={isDownloaded}>
+          {tab === 'encryption' ? (
+            <Tooltip label={isDownloaded ? 'Open the folder' : NOT_DOWNLOADED}>
               <Box>
-                <Button
-                  variant='light'
-                  size='sm'
-                  leftSection={<IconSend size={16} />}
-                  disabled={!isDownloaded || isRunning}
-                  onClick={actions.onPush}
+                <ActionIcon
+                  variant='transparent'
+                  aria-label={`Open the folder of ${project.name}`}
+                  disabled={!isDownloaded}
+                  onClick={actions.onOpenFolder}
                 >
-                  Send…
-                </Button>
+                  <IconFolder size={18} />
+                </ActionIcon>
               </Box>
             </Tooltip>
+          ) : (
+            <>
+              <Tooltip label={NOT_DOWNLOADED} disabled={isDownloaded}>
+                <Box>
+                  <Button
+                    variant='light'
+                    size='sm'
+                    leftSection={<IconSend size={16} />}
+                    disabled={!isDownloaded || isRunning}
+                    onClick={actions.onPush}
+                  >
+                    Send…
+                  </Button>
+                </Box>
+              </Tooltip>
+              <Menu position='bottom-end'>
+                <Menu.Target>
+                  <ActionIcon
+                    variant='transparent'
+                    aria-label={`Other actions on ${project.name}`}
+                    disabled={isRunning}
+                  >
+                    <IconDots size={18} />
+                  </ActionIcon>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  <ActionItem
+                    icon={IconFolder}
+                    refusal={isDownloaded ? null : NOT_DOWNLOADED}
+                    onClick={actions.onOpenFolder}
+                  >
+                    Open the folder
+                  </ActionItem>
+                  <ActionItem
+                    icon={IconFileZip}
+                    refusal={project.pushRefusal && `Not possible: ${project.pushRefusal}`}
+                    onClick={actions.onSubmitZip}
+                  >
+                    Submit data from ZIP…
+                  </ActionItem>
+                </Menu.Dropdown>
+              </Menu>
+            </>
           )}
-          {/* On the side, it moves up as much as needed to fit in a small window */}
-          <Menu position='left-start' width={320}>
-            <Menu.Target>
-              <ActionIcon variant='transparent' aria-label={`Other actions on ${project.name}`} disabled={isRunning}>
-                <IconDots size={18} />
-              </ActionIcon>
-            </Menu.Target>
-            <Menu.Dropdown>
-              <ActionItem icon={IconFolder} refusal={downloadRefusal} onClick={actions.onOpenFolder}>
-                Open the folder
-              </ActionItem>
-              <Menu.Divider />
-              <Menu.Label>Encryption</Menu.Label>
-              <ActionItem icon={IconLock} refusal={getEncryptRefusal(project)} onClick={actions.onEncrypt}>
-                Encrypt the data…
-              </ActionItem>
-              <ActionItem icon={IconKey} refusal={getKeyRefusal(project)} onClick={actions.onAddKey}>
-                Locate the private key…
-              </ActionItem>
-              <ActionItem
-                icon={IconKeyOff}
-                refusal={project.keyAlert ? null : 'its key did not change'}
-                onClick={actions.onForgetKeys}
-              >
-                Forget its previous key
-              </ActionItem>
-              <Menu.Divider />
-              <Menu.Label>Transfer</Menu.Label>
-              <ActionItem icon={IconSend} refusal={downloadRefusal} onClick={actions.onPush}>
-                Send to another project…
-              </ActionItem>
-              <ActionItem icon={IconFileZip} refusal={project.pushRefusal} onClick={actions.onSubmitZip}>
-                Submit data from ZIP…
-              </ActionItem>
-            </Menu.Dropdown>
-          </Menu>
         </Group>
       </Table.Td>
     </Table.Tr>
@@ -213,9 +208,13 @@ interface ActionItemProps {
 
 function ActionItem({ icon: Icon, refusal, children, onClick }: ActionItemProps) {
   return (
-    <Menu.Item leftSection={<Icon size={16} />} disabled={Boolean(refusal)} onClick={onClick}>
-      {children}
-      {refusal && <Text size='xs'>Not possible: {refusal}</Text>}
-    </Menu.Item>
+    <Tooltip label={refusal} disabled={!refusal} position='left' zIndex={KOBO_Z_INDEX.dropdownTooltip}>
+      {/* A disabled item does not tell that the mouse is over it */}
+      <Box>
+        <Menu.Item leftSection={<Icon size={16} />} disabled={Boolean(refusal)} onClick={onClick}>
+          {children}
+        </Menu.Item>
+      </Box>
+    </Tooltip>
   )
 }

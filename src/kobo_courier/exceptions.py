@@ -72,6 +72,12 @@ class KeyMismatchError(KeyStoreError):
     """
 
 
+class MissingKeyFileError(KeyStoreError):
+    """
+    The file of a private key is not where it was.
+    """
+
+
 class PassphraseError(KeyStoreError):
     """
     The passphrase of a private key is missing or wrong.

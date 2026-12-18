@@ -9,18 +9,16 @@ const NEW_KEY = ':new'
 const OWN_KEY = ':own'
 
 interface EncryptModalProps {
-  /** The project to encrypt. Otherwise, one of `projects` or an XLSForm is asked for. */
-  project?: Project
-  /** The projects that can be encrypted. */
+  /** The ones that are not encrypted yet. Some of them cannot be. */
   projects: Project[]
   onClose: () => void
   onEncrypted: () => void
 }
 
-/** Deploys a project whose data is encrypted. */
-export function EncryptModal({ project, projects, onClose, onEncrypted }: EncryptModalProps) {
+/** Deploys a project whose data is encrypted, from an XLSForm or from a project without submissions. */
+export function EncryptModal({ projects, onClose, onEncrypted }: EncryptModalProps) {
   const [isNewProject, setIsNewProject] = useState(true)
-  const [source, setSource] = useState(project?.uid ?? '')
+  const [source, setSource] = useState('')
   const [plan, setPlan] = useState<EncryptionPlan>()
   const [keys, setKeys] = useState<Key[]>([])
   const [name, setName] = useState('')
@@ -71,41 +69,44 @@ export function EncryptModal({ project, projects, onClose, onEncrypted }: Encryp
   const isAddingKey = keyName === NEW_KEY || keyName === OWN_KEY
 
   return (
-    <Modal opened onClose={onClose} title={project ? `Encrypt ${project.name}` : 'Encrypt a project'} size='lg'>
+    <Modal opened onClose={onClose} title='Encrypt a project' size='lg'>
       <Stack>
-        {!project && (
-          <>
-            <Radio.Group
-              label='Project to encrypt'
-              value={isNewProject ? 'new' : 'existing'}
-              onChange={(value) => {
-                setIsNewProject(value === 'new')
-                setSource('')
-              }}
-            >
-              <Stack gap='xs' mt='xs'>
-                <Radio value='new' label='A new project, from an XLSForm' disabled={isLoading} />
-                <Radio
-                  value='existing'
-                  label='One of my projects, as long as it has no submissions'
-                  description={projects.length ? undefined : 'None of them can be encrypted'}
-                  disabled={isLoading || !projects.length}
-                />
-              </Stack>
-            </Radio.Group>
-            {isNewProject ? (
-              <FilePicker kind='xlsform' label='XLSForm' path={source} onChange={setSource} />
-            ) : (
-              <Select
-                label='Project'
-                placeholder='Choose a project'
-                value={source || null}
-                onChange={(value) => setSource(value ?? '')}
-                disabled={isLoading}
-                data={projects.map((item) => ({ value: item.uid, label: `${item.name} (${item.uid})` }))}
-              />
-            )}
-          </>
+        <Radio.Group
+          label='Project to encrypt'
+          value={isNewProject ? 'new' : 'existing'}
+          onChange={(value) => {
+            setIsNewProject(value === 'new')
+            setSource('')
+          }}
+        >
+          <Stack gap='xs' mt='xs'>
+            <Radio value='new' label='A new project, from an XLSForm' disabled={isLoading} />
+            <Radio
+              value='existing'
+              label='One of my projects, as long as it has no submissions'
+              disabled={isLoading || !projects.length}
+            />
+          </Stack>
+        </Radio.Group>
+        {isNewProject ? (
+          <FilePicker kind='xlsform' label='XLSForm' path={source} onChange={setSource} />
+        ) : (
+          <Select
+            label='Project'
+            placeholder='Choose a project'
+            value={source || null}
+            onChange={(value) => setSource(value ?? '')}
+            disabled={isLoading}
+            data={projects
+              .map((item) => ({ ...item, refusal: getEncryptRefusal(item) }))
+              // The ones that can be encrypted first
+              .sort((a, b) => Number(Boolean(a.refusal)) - Number(Boolean(b.refusal)))
+              .map((item) => ({
+                value: item.uid,
+                label: `${item.name} (${item.refusal ?? item.uid})`,
+                disabled: Boolean(item.refusal),
+              }))}
+          />
         )}
         {source && !plan && !error && (
           <Center h={120}>
@@ -166,4 +167,11 @@ export function EncryptModal({ project, projects, onClose, onEncrypted }: Encryp
       </Stack>
     </Modal>
   )
+}
+
+/** Why the data of a project that is not encrypted yet cannot be, if so. */
+function getEncryptRefusal(project: Project) {
+  if (project.encryptRefusal) return project.encryptRefusal
+  if (project.submissionsCount === null) return 'your account cannot see all its submissions, it may not be empty'
+  return project.submissionsCount > 0 ? 'it already has submissions' : null
 }

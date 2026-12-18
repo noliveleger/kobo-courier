@@ -201,9 +201,9 @@ async function call<T>(method: string, ...args: unknown[]): Promise<T> {
 export const api = {
   addAccount: (name: string, server: string, kcUrl: string, token: string, isTokenSaved: boolean) =>
     call<AppState>('add_account', name, server, kcUrl, token, isTokenSaved),
-  /** Without `name`, the key is called like its file. */
-  addKey: (uid: string, path: string, name: string, passphrase: string, isSaved: boolean) =>
-    call<string>('add_key', uid, path, name, passphrase, isSaved),
+  /** Without `name`, the key is called like its file. `mustBeCurrent` refuses the previous keys of the project. */
+  addKey: (uid: string, path: string, name: string, passphrase: string, isSaved: boolean, mustBeCurrent: boolean) =>
+    call<string>('add_key', uid, path, name, passphrase, isSaved, mustBeCurrent),
   /** Answer the event `passphrase` or `token`. `null` gives up. */
   answerQuestion: (answer: string | null, isSaved: boolean) => call<null>('answer_question', answer, isSaved),
   /** Stop `pull` or `push`, which returns what was done soon after. */

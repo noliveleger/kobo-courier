@@ -176,12 +176,35 @@ def test_key_names_of_project(bridge, server, tmp_path):
     _get_data(bridge.register_key(str(path), '', '', False))
     (project,) = _get_data(bridge.get_projects())
     assert project['keyNames'] == []
-    assert _get_data(bridge.pull(ASSET_UID, True))['keyNames'] == ['survey-2026']
+    assert _get_data(bridge.pull(ASSET_UID, False))['keyNames'] == ['survey-2026']
 
     # E.g. its drive is unplugged
     path.unlink()
     (project,) = _get_data(bridge.get_projects())
     assert project['keyNames'] == []
+    error = bridge.pull(ASSET_UID, True)['error']
+    assert error['code'] == 'MissingKeyFileError'
+    assert str(path) in error['message']
+
+
+def test_new_key_of_project(bridge, server, tmp_path):
+    add_encrypted_submissions(server)
+    _get_data(bridge.add_key(ASSET_UID, str(KEY_PATH), '', '', False))
+    path = tmp_path / 'new.pem'
+    _get_data(bridge.create_key(str(path), 'new', '', False))
+    public_key = path.with_name('new-public.pem').read_text(encoding='utf-8')
+    _get_data(bridge.remove_key('new'))
+    server.versions['v3'] = {'survey': [], 'settings': {'public_key': public_key}}
+    server.asset['deployed_version_id'] = 'v3'
+    (project,) = _get_data(bridge.get_projects())
+    assert 'is now encrypted with a key that is not registered' in project['keyAlert']
+
+    # The previous key is not the answer to the question about the new one
+    result = bridge.add_key(ASSET_UID, str(KEY_PATH), '', '', False, True)
+    assert 'is not the key of the project' in result['error']['message']
+    _get_data(bridge.add_key(ASSET_UID, str(path), '', '', False, True))
+    (project,) = _get_data(bridge.get_projects())
+    assert project['keyAlert'] is None
 
 
 def test_passphrase_is_asked_for(

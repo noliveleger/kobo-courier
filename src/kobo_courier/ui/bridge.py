@@ -168,11 +168,18 @@ class Bridge:
 
     @exposed
     def add_key(
-        self, asset_uid: str, path: str, name: str, passphrase: str, is_saved: bool
+        self,
+        asset_uid: str,
+        path: str,
+        name: str,
+        passphrase: str,
+        is_saved: bool,
+        must_be_current: bool = False,
     ) -> str:
         """
         Register the private key of a project, and return its name. Without `name`,
-        it is the one of the file.
+        it is the one of the file. `must_be_current` refuses the previous keys of the
+        project, once its key changed.
         """
 
         with self._get_client() as client:
@@ -183,6 +190,7 @@ class Bridge:
                 Path(path),
                 name or None,
                 passphrase or None,
+                must_be_current,
             )
         if passphrase:
             self._set_passphrase(key, passphrase, is_saved)

@@ -80,8 +80,8 @@ key that the form has, or not at all.
 kobo-courier remembers which of your keys each project uses. When the deployed form
 has another key, or none:
 
-- `kobo-courier projects`, and the list of projects in the window, mark it
-  **key changed**;
+- `kobo-courier projects` marks it **key changed**. The window shows a red triangle next
+  to it, and asks what to do before a download;
 - `pull` warns, and still downloads;
 - `push` refuses to send anything to it, so that nothing goes to a key that is not
   yours.
