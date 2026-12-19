@@ -38,7 +38,6 @@ export interface PushOptions {
   canSendDecrypted?: boolean
   canSendDrafts?: boolean
   canSendSupplements?: boolean
-  isVersionOptional?: boolean
 }
 
 export interface PushPlan {

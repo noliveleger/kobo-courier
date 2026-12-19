@@ -1079,19 +1079,15 @@ def test_push_to_existing_project(server, store, key_store, destination_server):
     assert _get_sent(destination_server, 'uuid-3').findtext('__version__') == 'd2'
 
 
-def test_version_is_required(server, store, key_store, destination_server):
+def test_unknown_version(server, store, key_store, destination_server):
     server.add_submission(1, 'uuid-1', _xml('uuid-1', None))
     _pull(server, store, key_store)
 
     report = _send_to_copy(store, key_store, destination_server)
-    assert report.sent == 0
-    assert 'which version of the form' in report.failed['uuid-1']
-    assert report.has_unknown_versions
-
-    options = PushOptions(is_version_optional=True)
-    report = _send(store, key_store, destination_server, options)
     assert (report.sent, report.is_complete) == (1, True)
-    assert 'Uploaded with the current version' in str(report)
+    (message,) = report.warnings
+    assert 'Uploaded with the current version' in message
+    assert report.warnings[message] == ['uuid-1']
     assert _get_sent(destination_server, 'uuid-1').findtext('__version__') == 'd3'
 
 

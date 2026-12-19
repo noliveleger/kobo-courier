@@ -51,7 +51,6 @@ from kobo_courier.services.constants import (
     LOST_SUBMISSIONS_MESSAGE,
     MISSING_FILES_MESSAGE,
     MISSING_PROJECT_FILES_MESSAGE,
-    NO_VERSION_MESSAGE,
     NOT_ALL_FILES_MESSAGE,
     OTHER_VERSION_MESSAGE,
     PAIRED_DATA_MESSAGE,
@@ -92,9 +91,6 @@ from kobo_courier.submission import OutgoingSubmission, SubmissionXml
 
 @dataclass(frozen=True)
 class PushOptions:
-    # Send the submissions that do not name their version, as if they had been
-    # collected with the current one
-    is_version_optional: bool = False
     # Send data that was encrypted to a project that is not
     can_send_decrypted: bool = False
     # Send the submissions that were not finalized in Enketo
@@ -169,14 +165,6 @@ class PushReport:
             PushError(self.root_uuids.get(name, name), message, details)
             for name, message, details in errors
         )
-
-    @property
-    def has_unknown_versions(self) -> bool:
-        """
-        Tell whether `PushOptions.is_version_optional` would send more.
-        """
-
-        return NO_VERSION_MESSAGE in self.failed.values()
 
     @property
     def is_complete(self) -> bool:
@@ -750,7 +738,7 @@ class _Sender:
     def _fix_versions(self, xml: SubmissionXml, name: str) -> str:
         """
         Name the versions as the destination does, and return the one that the
-        submission was collected with.
+        submission was collected with, or the current one if it does not say it.
         """
 
         version_ids = xml.get_version_ids()
@@ -767,8 +755,6 @@ class _Sender:
                 'the project does not have the version '
                 f'{", ".join(dict.fromkeys(unknown_uids))} of the form'
             )
-        if not version_ids and not self._options.is_version_optional:
-            raise SubmissionError(NO_VERSION_MESSAGE)
 
         xml.replace_versions(self.version_uids)
         if len({*form_versions, collected_uid} - {None}) > 1:

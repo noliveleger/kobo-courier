@@ -24,9 +24,9 @@ The errors are also in a CSV file, with the `rootUuid` of each submission.
 
 - **Versions.** Each submission is uploaded with the version of the form that it was
   collected with. In an existing project, versions are recognized by their questions
-  and choices. A submission is refused if the project does not have its version, or if
-  it does not say which one it is. `--optional-version` accepts the latter, with the
-  current version: the files of the questions that this version does not have are lost.
+  and choices. A submission is refused if the project does not have its version. If it does
+  not say which one it is, it gets the current version: the files of the questions that
+  this version does not have are lost. The report lists these submissions and files.
 - **Submissions edited since they were uploaded.** `download` then `upload` again to the
   same project: the new data replaces the previous one there, as an edit, without the
   files that it has already. If somebody edited the submission in that project too,

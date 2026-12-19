@@ -92,7 +92,6 @@ NOT_ALL_FILES_MESSAGE = (
     'the project already has this submission, but not all its files. Delete it from '
     'the project, then upload it again'
 )
-NO_VERSION_MESSAGE = 'it does not say which version of the form it was collected with'
 UNCHECKED_FILES_MESSAGE = (
     'Already there, but your account cannot see whether the project has all their '
     'files'

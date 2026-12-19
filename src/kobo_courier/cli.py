@@ -705,15 +705,6 @@ def upload(
         str | None,
         typer.Option(help='Account that receives them, the same one by default.'),
     ] = None,
-    is_version_optional: Annotated[
-        bool,
-        typer.Option(
-            '--optional-version',
-            help='Also upload the submissions that do not say which version of the '
-            'form they were collected with, with the current one. They may lose '
-            'files.',
-        ),
-    ] = False,
     can_send_decrypted: Annotated[
         bool,
         typer.Option(
@@ -767,7 +758,6 @@ def upload(
     if name and (target_asset_uid or is_export(source)):
         raise CourierError('`--name` is for a new project')
     options = PushOptions(
-        is_version_optional=is_version_optional,
         can_send_decrypted=can_send_decrypted,
         can_send_drafts=can_send_drafts,
         can_send_supplements=bool(can_send_supplements),
@@ -1234,12 +1224,6 @@ def _print_push_hints(report: PushReport) -> None:
 
     if report.drafts:
         console.print('To upload the drafts as they are, use `--drafts`')
-    if report.has_unknown_versions:
-        console.print(
-            'To upload the submissions that do not say their version of the form, use '
-            '`--optional-version`',
-            soft_wrap=True,
-        )
     if report.supplements.is_disabled:
         console.print(
             'To upload the transcripts, the translations and the analysis, use '

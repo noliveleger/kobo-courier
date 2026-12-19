@@ -504,7 +504,6 @@ class Bridge:
 
         account = self._accounts.get(account_name)
         push_options = PushOptions(
-            is_version_optional=bool(options.get('isVersionOptional')),
             can_send_decrypted=bool(options.get('canSendDecrypted')),
             can_send_drafts=bool(options.get('canSendDrafts')),
             can_send_supplements=bool(options.get('canSendSupplements')),

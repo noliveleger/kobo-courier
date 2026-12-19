@@ -73,8 +73,9 @@ export function TransferModal({ title, accountName, transfer, children, onClose,
           <>
             {plan.otherFormIds.length > 0 && (
               <Alert type='warning'>
-                This file seems to come from another project ({plan.otherFormIds.join(', ')}). The submissions that were
-                collected with a version of the form that this project does not have will not be uploaded.
+                This file seems to come from another project ({plan.otherFormIds.join(', ')}). Check that this is the
+                right project: only the submissions that name a version of the form that it does not have will be
+                refused.
               </Alert>
             )}
             <List>
@@ -102,11 +103,6 @@ export function TransferModal({ title, accountName, transfer, children, onClose,
                 {...getOptionProps('canSendDrafts')}
               />
             )}
-            <Checkbox
-              label='Also upload the submissions that do not say their version of the form'
-              description='As if they were collected with the current one. They may lose files'
-              {...getOptionProps('isVersionOptional')}
-            />
             {plan.losesEncryption && (
               <Alert type='error'>
                 <Stack gap='xs'>
