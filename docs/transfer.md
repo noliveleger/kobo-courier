@@ -22,6 +22,9 @@ is read instead: the submissions it has already are recognized, and only what it
 is uploaded. Its report lists everything that did not go well.
 The errors are also in a CSV file, with the `rootUuid` of each submission.
 
+In the window, "Copy to…" does the same from the "Transfer" tab, or only copies the
+project to this computer.
+
 - **Copy on this computer.** The data always goes through your computer, where a copy
   stays. The upload stops if this copy cannot be fully updated. `--no-update` uploads
   what was downloaded before, e.g. if the original server does not exist anymore.
@@ -59,7 +62,7 @@ The errors are also in a CSV file, with the `rootUuid` of each submission.
 - **Transcripts, translations and qualitative analysis** are left out, unless you add
   `--supplements`: it makes the transfer slower. To always upload them, change the
   setting of your account with `kobo-courier accounts set my-account --supplements`.
-  The window has the same setting, and lets you choose before each transfer.
+  The window asks before each copy, and remembers your choice in the same setting.
   - They all become **manual** in the other project, because KoboToolbox does not accept
     automatic ones from outside. Nothing tells anymore that a transcript was automatic,
     or that a response was generated with AI.

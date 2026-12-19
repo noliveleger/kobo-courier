@@ -4,14 +4,17 @@ import type { Project } from '../api'
 interface KeyAlertModalProps {
   /** A project whose form is not encrypted with the registered keys anymore. */
   project: Project
+  /** What the user asked for. */
+  action: 'Copy' | 'Download'
   onChooseKey: () => void
   onClose: () => void
-  onDownload: () => void
+  /** Do it all the same. */
+  onContinue: () => void
   onIgnore: () => void
 }
 
-/** Asks what to do before the download of a project whose key changed. */
-export function KeyAlertModal({ project, onChooseKey, onClose, onDownload, onIgnore }: KeyAlertModalProps) {
+/** Asks what to do before the download or the copy of a project whose key changed. */
+export function KeyAlertModal({ project, action, onChooseKey, onClose, onContinue, onIgnore }: KeyAlertModalProps) {
   return (
     <Modal
       opened
@@ -24,8 +27,8 @@ export function KeyAlertModal({ project, onChooseKey, onClose, onDownload, onIgn
         <Group justify='flex-end'>
           {project.isEncrypted ? (
             <>
-              <Button variant='light' onClick={onDownload}>
-                Download without it
+              <Button variant='light' onClick={onContinue}>
+                {action} without it
               </Button>
               <Button onClick={onChooseKey}>Choose the new key…</Button>
             </>
@@ -34,7 +37,7 @@ export function KeyAlertModal({ project, onChooseKey, onClose, onDownload, onIgn
               <Button variant='light' onClick={onIgnore}>
                 I know, stop warning me
               </Button>
-              <Button onClick={onDownload}>Download anyway</Button>
+              <Button onClick={onContinue}>{action} anyway</Button>
             </>
           )}
         </Group>

@@ -1,7 +1,8 @@
-import { Alert, Button, Center, Checkbox, Group, List, Loader, Modal, Progress, Stack, Text } from '@mantine/core'
-import type { ReactNode } from 'react'
-import type { PushOptions, PushResult } from '../api'
-import { plural } from '../plural'
+import { Alert, Button, Center, Checkbox, Group, Loader, Modal, Progress, Stack, Text } from '@mantine/core'
+import { useDidUpdate } from '@mantine/hooks'
+import { type ReactNode, useRef } from 'react'
+import type { PushResult } from '../api'
+import { describeProgress } from '../progress'
 import type { Transfer } from '../useTransfer'
 import { TransferErrors } from './TransferErrors'
 
@@ -11,6 +12,9 @@ interface TransferModalProps {
   transfer: Transfer
   /** What has to be chosen before. */
   children: ReactNode
+  sendLabel: string
+  /** Everything was chosen. */
+  canSend: boolean
   onClose: () => void
   onSend: () => void
 }
@@ -21,9 +25,26 @@ function getResultTitle({ isCancelled, isComplete, isInterrupted }: PushResult) 
   return isComplete ? 'Transfer complete' : 'Transfer complete, with problems'
 }
 
-/** Tells what is going to be uploaded, uploads it, then shows the report. */
-export function TransferModal({ title, accountName, transfer, children, onClose, onSend }: TransferModalProps) {
+/** Asks what is needed to send submissions, sends them, then shows the report. */
+export function TransferModal({
+  title,
+  accountName,
+  transfer,
+  children,
+  sendLabel,
+  canSend,
+  onClose,
+  onSend,
+}: TransferModalProps) {
   const { plan, options, progress, pause, isSending, isCancelling, result, error } = transfer
+
+  const footer = useRef<HTMLDivElement>(null)
+
+  // What was just added, e.g. a warning, may be below what a small window shows
+  useDidUpdate(() => {
+    // Some browsers return a promise, which React would take for a function to call
+    footer.current?.scrollIntoView({ block: 'nearest' })
+  }, [error, isSending, plan?.losesEncryption, sendLabel])
 
   if (result) {
     return (
@@ -42,17 +63,7 @@ export function TransferModal({ title, accountName, transfer, children, onClose,
     )
   }
 
-  const sentCount = plan ? plan.submissionsCount + (options.canSendDrafts ? plan.draftsCount : 0) : 0
-  const hasSupplements = plan && !plan.supplementsRefusal && options.canSendSupplements
   const isBlocked = Boolean(plan?.losesEncryption && !options.canSendDecrypted)
-
-  function getOptionProps(option: keyof PushOptions) {
-    return {
-      checked: Boolean(options[option]),
-      disabled: isSending,
-      onChange: (event: { currentTarget: HTMLInputElement }) => transfer.setOption(option, event.currentTarget.checked),
-    }
-  }
 
   return (
     <Modal
@@ -69,78 +80,45 @@ export function TransferModal({ title, accountName, transfer, children, onClose,
             <Loader />
           </Center>
         )}
-        {plan && (
-          <>
-            {plan.otherFormIds.length > 0 && (
-              <Alert type='warning'>
-                This file seems to come from another project ({plan.otherFormIds.join(', ')}). Check that this is the
-                right project: only the submissions that name a version of the form that it does not have will be
-                refused.
-              </Alert>
-            )}
-            <List>
-              <List.Item>{plural(sentCount, 'submission')} to upload</List.Item>
-              {plan.versionsCount > 0 && (
-                <List.Item>{plural(plan.versionsCount, 'version')} of the form to deploy</List.Item>
-              )}
-              {plan.statusesCount > 0 && (
-                <List.Item>
-                  {plural(plan.statusesCount, 'validation status', 'validation statuses')} to upload
-                </List.Item>
-              )}
-              {plan.isEncrypted && <List.Item>Encrypted on this computer before they are uploaded</List.Item>}
-            </List>
-            {plan.lostCount > 0 && (
-              <Alert type='warning'>
-                {plural(plan.lostCount, 'submission')} missing from the file, although Enketo lists them. They may still
-                be in the browser.
-              </Alert>
-            )}
-            {plan.draftsCount > 0 && (
+        {plan?.losesEncryption && (
+          <Alert type='error'>
+            <Stack gap='xs'>
+              This data is encrypted, but the project that receives it is not. Whoever has access to that project could
+              read it.
               <Checkbox
-                label={`Also upload ${plural(plan.draftsCount, 'draft')}`}
-                description='They may be incomplete, and hold data of hidden questions'
-                {...getOptionProps('canSendDrafts')}
+                label='Copy it decrypted anyway'
+                checked={Boolean(options.canSendDecrypted)}
+                disabled={isSending}
+                onChange={(event) => transfer.setOption('canSendDecrypted', event.currentTarget.checked)}
               />
-            )}
-            {plan.losesEncryption && (
-              <Alert type='error'>
-                <Stack gap='xs'>
-                  This data is encrypted, but the project that receives it is not. Whoever has access to that project
-                  could read it.
-                  <Checkbox label='Upload it decrypted anyway' {...getOptionProps('canSendDecrypted')} />
-                </Stack>
-              </Alert>
-            )}
-          </>
+            </Stack>
+          </Alert>
         )}
         {error && <Alert type='error'>{error}</Alert>}
         {isSending && (
           <Stack gap={4}>
             <Text size='xs'>
               {isCancelling
-                ? 'Cancelling, once the submissions in progress are uploaded…'
+                ? progress?.step === 'upload'
+                  ? 'Cancelling, once the submissions in progress are uploaded…'
+                  : 'Cancelling…'
                 : pause > 0
                   ? `Server is busy, trying again in ${pause} s`
                   : progress
-                    ? `Uploading: ${progress.done.toLocaleString()} of ${progress.total.toLocaleString()}`
+                    ? describeProgress(progress)
                     : 'Preparing the project…'}
             </Text>
             <Progress value={progress?.total ? (100 * progress.done) / progress.total : 0} bg='gray.6' />
           </Stack>
         )}
-        <Group justify='flex-end'>
+        <Group justify='flex-end' ref={footer}>
           {isSending && (
             <Button variant='light' onClick={transfer.cancel} disabled={isCancelling}>
               Cancel
             </Button>
           )}
-          <Button
-            onClick={onSend}
-            loading={isSending}
-            disabled={!plan || isBlocked || !(sentCount || plan.versionsCount || plan.statusesCount || hasSupplements)}
-          >
-            Upload {sentCount > 0 && plural(sentCount, 'submission')}
+          <Button onClick={onSend} loading={isSending} disabled={!canSend || isBlocked || transfer.isPreparing}>
+            {sendLabel}
           </Button>
         </Group>
       </Stack>

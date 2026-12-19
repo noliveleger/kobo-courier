@@ -403,6 +403,8 @@ def test_push_project(bridge, server, destination_server, events):
     server.supplements['uuid-1'] = {
         'name': {'manual_translation': {'en': {'_versions': [version]}}}
     }
+    # It can be chosen before the download
+    assert _get_data(bridge.get_targets('work', ASSET_UID)) == []
     assert _get_data(bridge.pull(ASSET_UID))['supplementsCount'] == 1
     url = destination_server.url
     _get_data(bridge.add_account('other', url, url, 'secret'))

@@ -333,10 +333,15 @@ class Bridge:
         if asset_uid:
             store = self._get_store(self._accounts.get(), asset_uid)
             sent_url = f'{store.server}/{asset_uid}'
-            store.get_project()
-            # Older versions of the application did not save what is sent
-            store.initialize()
-            copy_uids = store.get_copies(account.kpi_url)
+            try:
+                store.get_project()
+            except ProjectNotPulledError:
+                # It is downloaded before it is sent, so it has no copy yet
+                pass
+            else:
+                # Older versions of the application did not save what is sent
+                store.initialize()
+                copy_uids = store.get_copies(account.kpi_url)
         with self._get_client(account) as client:
             projects = list(client.iterate_projects())
 

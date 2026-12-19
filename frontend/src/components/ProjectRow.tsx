@@ -1,16 +1,17 @@
 import { ActionIcon, Box, Button, Group, Menu, Pill, Progress, Table, Text, Tooltip } from '@mantine/core'
 import {
   IconAlertTriangle,
+  IconCopy,
   IconDots,
   IconDownload,
   IconFileZip,
   IconFolder,
   IconKey,
   IconLock,
-  IconUpload,
   IconX,
 } from '@tabler/icons-react'
 import type { Project, Progress as PullProgress } from '../api'
+import { describeProgress } from '../progress'
 import { KOBO_Z_INDEX } from '../theme/zIndex'
 import type { ProjectTab } from './ProjectList'
 import { StatusBadge } from './StatusBadge'
@@ -27,12 +28,11 @@ interface ProjectRowProps {
   onCancel: () => void
   onOpenFolder: () => void
   onPull: () => void
-  onPush: () => void
+  onCopy: () => void
   onSubmitZip: () => void
 }
 
-const STEPS = { download: 'Downloading', decrypt: 'Decrypting', upload: 'Uploading' }
-// Download, Update and Cancel take the same place, so that nothing moves in the row
+// Download, Update, Copy and Cancel take the same place, so that nothing moves in the row
 const ACTION_WIDTH = 120
 const NOT_DOWNLOADED = 'Nothing is downloaded yet'
 
@@ -40,9 +40,12 @@ export function ProjectRow({ project, tab, isRunning, isCancelling, progress, pa
   const isDownloaded = project.downloadedCount > 0
   // The question about its key comes with the download, even if there is nothing to download
   const isEmpty = project.submissionsCount === 0 && !isDownloaded && !project.keyAlert
-  const downloadRefusal = project.pullRefusal
-    ? `Cannot be downloaded: ${project.pullRefusal}`
-    : isEmpty && 'It has no submissions yet'
+  const isCopy = tab === 'transfer'
+  // What is already on this computer can be copied elsewhere
+  const refusal =
+    project.pullRefusal && !(isCopy && isDownloaded)
+      ? `Cannot be ${isCopy ? 'copied' : 'downloaded'}: ${project.pullRefusal}`
+      : isEmpty && 'It has no submissions yet'
 
   return (
     <Table.Tr>
@@ -94,7 +97,7 @@ export function ProjectRow({ project, tab, isRunning, isCancelling, progress, pa
                 : pause
                   ? `Server is busy, trying again in ${pause} s`
                   : progress
-                    ? `${STEPS[progress.step]}: ${progress.done.toLocaleString()} of ${progress.total.toLocaleString()}`
+                    ? describeProgress(progress)
                     : 'Connecting…'}
             </Text>
             <Progress value={progress?.total ? (100 * progress.done) / progress.total : 0} mt={4} bg='gray.6' />
@@ -124,23 +127,23 @@ export function ProjectRow({ project, tab, isRunning, isCancelling, progress, pa
               Cancel
             </Button>
           ) : (
-            <Tooltip label={downloadRefusal} disabled={!downloadRefusal}>
+            <Tooltip label={refusal} disabled={!refusal}>
               {/* A disabled button does not tell that the mouse is over it */}
               <Box>
                 <Button
                   variant='light'
                   size='sm'
                   w={ACTION_WIDTH}
-                  leftSection={<IconDownload size={16} />}
-                  disabled={Boolean(downloadRefusal)}
-                  onClick={actions.onPull}
+                  leftSection={isCopy ? <IconCopy size={16} /> : <IconDownload size={16} />}
+                  disabled={Boolean(refusal)}
+                  onClick={isCopy ? actions.onCopy : actions.onPull}
                 >
-                  {isDownloaded ? 'Update' : 'Download'}
+                  {isCopy ? 'Copy to…' : isDownloaded ? 'Update' : 'Download'}
                 </Button>
               </Box>
             </Tooltip>
           )}
-          {tab === 'encryption' ? (
+          {!isCopy ? (
             <Tooltip label={isDownloaded ? 'Open the folder' : NOT_DOWNLOADED}>
               <Box>
                 <ActionIcon
@@ -154,48 +157,29 @@ export function ProjectRow({ project, tab, isRunning, isCancelling, progress, pa
               </Box>
             </Tooltip>
           ) : (
-            <>
-              <Tooltip label={NOT_DOWNLOADED} disabled={isDownloaded}>
-                <Box>
-                  <Button
-                    variant='light'
-                    size='sm'
-                    leftSection={<IconUpload size={16} />}
-                    disabled={!isDownloaded || isRunning}
-                    onClick={actions.onPush}
-                  >
-                    Upload…
-                  </Button>
-                </Box>
-              </Tooltip>
-              <Menu position='bottom-end'>
-                <Menu.Target>
-                  <ActionIcon
-                    variant='transparent'
-                    aria-label={`Other actions on ${project.name}`}
-                    disabled={isRunning}
-                  >
-                    <IconDots size={18} />
-                  </ActionIcon>
-                </Menu.Target>
-                <Menu.Dropdown>
-                  <ActionItem
-                    icon={IconFolder}
-                    refusal={isDownloaded ? null : NOT_DOWNLOADED}
-                    onClick={actions.onOpenFolder}
-                  >
-                    Open the folder
-                  </ActionItem>
-                  <ActionItem
-                    icon={IconFileZip}
-                    refusal={project.pushRefusal && `Not possible: ${project.pushRefusal}`}
-                    onClick={actions.onSubmitZip}
-                  >
-                    Upload a ZIP file…
-                  </ActionItem>
-                </Menu.Dropdown>
-              </Menu>
-            </>
+            <Menu position='bottom-end'>
+              <Menu.Target>
+                <ActionIcon variant='transparent' aria-label={`Other actions on ${project.name}`} disabled={isRunning}>
+                  <IconDots size={18} />
+                </ActionIcon>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <ActionItem
+                  icon={IconFolder}
+                  refusal={isDownloaded ? null : NOT_DOWNLOADED}
+                  onClick={actions.onOpenFolder}
+                >
+                  Open the folder
+                </ActionItem>
+                <ActionItem
+                  icon={IconFileZip}
+                  refusal={project.pushRefusal && `Not possible: ${project.pushRefusal}`}
+                  onClick={actions.onSubmitZip}
+                >
+                  Upload a ZIP file…
+                </ActionItem>
+              </Menu.Dropdown>
+            </Menu>
           )}
         </Group>
       </Table.Td>

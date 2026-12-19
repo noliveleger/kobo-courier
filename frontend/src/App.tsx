@@ -13,14 +13,13 @@ import {
   Title,
   Tooltip,
 } from '@mantine/core'
-import { IconCheck, IconChevronDown, IconKey, IconPlus, IconSettings, IconTrash } from '@tabler/icons-react'
+import { IconCheck, IconChevronDown, IconPlus, IconSettings, IconTrash } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
 import { type AppState, api } from './api'
 import icon from './assets/icon.svg'
 import symbol from './assets/symbol.svg'
 import { AccountForm } from './components/AccountForm'
 import { ErrorBoundary } from './components/ErrorBoundary'
-import { KeysModal } from './components/KeysModal'
 import { ProjectList, type ProjectTab } from './components/ProjectList'
 import { QuestionModal } from './components/QuestionModal'
 import { SettingsModal } from './components/SettingsModal'
@@ -30,9 +29,6 @@ export function App() {
   const [state, setState] = useState<AppState>()
   const [isAdding, setIsAdding] = useState(false)
   const [isForgetting, setIsForgetting] = useState(false)
-  const [hasKeys, setHasKeys] = useState(false)
-  // Changes each time that the registered keys may have changed
-  const [keysRevision, setKeysRevision] = useState(0)
   const [hasSettings, setHasSettings] = useState(false)
   // Here, so that it stays the same with another account
   const [tab, setTab] = useState<ProjectTab>('encryption')
@@ -108,21 +104,13 @@ export function App() {
                 Add an account…
               </Menu.Item>
               <Menu.Divider />
-              <Menu.Item leftSection={<IconKey size={16} />} onClick={() => setHasKeys(true)}>
-                Private keys…
-              </Menu.Item>
-              <Menu.Divider />
               <Menu.Item leftSection={<IconTrash size={16} />} onClick={() => setIsForgetting(true)}>
                 Forget {current.name}…
               </Menu.Item>
             </Menu.Dropdown>
           </Menu>
-          <Tooltip label='Settings of the account'>
-            <ActionIcon
-              variant='outline'
-              aria-label={`Settings of ${current.name}`}
-              onClick={() => setHasSettings(true)}
-            >
+          <Tooltip label='Connection settings'>
+            <ActionIcon variant='outline' aria-label='Connection settings' onClick={() => setHasSettings(true)}>
               <IconSettings size={18} />
             </ActionIcon>
           </Tooltip>
@@ -134,9 +122,9 @@ export function App() {
           <ProjectList
             accounts={state.accounts}
             currentAccount={current}
-            keysRevision={keysRevision}
             tab={tab}
             onTabChange={setTab}
+            onStateChange={setState}
           />
         </ErrorBoundary>
       </Box>
@@ -174,14 +162,6 @@ export function App() {
           </Group>
         </Stack>
       </Modal>
-      {hasKeys && (
-        <KeysModal
-          onClose={() => {
-            setHasKeys(false)
-            setKeysRevision((previous) => previous + 1)
-          }}
-        />
-      )}
       {hasSettings && (
         <SettingsModal
           account={current}

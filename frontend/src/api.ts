@@ -7,7 +7,7 @@ export interface Account {
   isCurrent: boolean
   /** How many submissions its server transfers at once. */
   threads: number
-  /** Whether its projects are sent with their transcripts, translations and analysis, unless told otherwise. */
+  /** Whether its projects were last copied with their transcripts, translations and analysis. */
   sendsSupplements: boolean
 }
 

@@ -15,17 +15,25 @@ import {
   Title,
   Tooltip,
 } from '@mantine/core'
-import { useDidUpdate } from '@mantine/hooks'
-import { IconLock, IconPlus, IconRefresh, IconSearch, IconSend } from '@tabler/icons-react'
+import { IconKey, IconLock, IconPlus, IconRefresh, IconSearch, IconSend } from '@tabler/icons-react'
 import { useCallback, useEffect, useState } from 'react'
-import { type Account, CourierError, type Project, type Progress as PullProgress, api, listen } from '../api'
+import {
+  type Account,
+  type AppState,
+  CourierError,
+  type Project,
+  type Progress as PullProgress,
+  api,
+  listen,
+} from '../api'
 import { notifyError, notifyKeyAlert, notifySuccess } from '../notify'
 import { plural } from '../plural'
+import { CopyModal } from './CopyModal'
 import { EncryptModal } from './EncryptModal'
 import { KeyAlertModal } from './KeyAlertModal'
 import { KeyModal } from './KeyModal'
+import { KeysModal } from './KeysModal'
 import { ProjectRow } from './ProjectRow'
-import { PushModal } from './PushModal'
 import { ZipModal } from './ZipModal'
 
 export type ProjectTab = 'encryption' | 'transfer'
@@ -33,13 +41,12 @@ export type ProjectTab = 'encryption' | 'transfer'
 interface ProjectListProps {
   accounts: Account[]
   currentAccount: Account
-  /** Changes each time that the registered keys may have changed. */
-  keysRevision: number
   tab: ProjectTab
   onTabChange: (tab: ProjectTab) => void
+  onStateChange: (state: AppState) => void
 }
 
-export function ProjectList({ accounts, currentAccount, keysRevision, tab, onTabChange }: ProjectListProps) {
+export function ProjectList({ accounts, currentAccount, tab, onTabChange, onStateChange }: ProjectListProps) {
   const [projects, setProjects] = useState<Project[]>()
   const [error, setError] = useState<string>()
   const [search, setSearch] = useState('')
@@ -47,12 +54,18 @@ export function ProjectList({ accounts, currentAccount, keysRevision, tab, onTab
   const [cancellingUids, setCancellingUids] = useState<string[]>([])
   const [progresses, setProgresses] = useState<Record<string, PullProgress | undefined>>({})
   const [pauses, setPauses] = useState<Record<string, number>>({})
-  // The one to download, although its key changed
-  const [alertedProject, setAlertedProject] = useState<Project>()
+  // The key of the project changed: the user chooses before `resume` goes on
+  const [keyAlert, setKeyAlert] = useState<{ project: Project; action: 'Copy' | 'Download'; resume: () => void }>()
   // `reason` is why its key cannot be used, if it is known
-  const [keyRequest, setKeyRequest] = useState<{ project: Project; reason?: string; isNewKey?: boolean }>()
+  const [keyRequest, setKeyRequest] = useState<{
+    project: Project
+    reason?: string
+    isNewKey?: boolean
+    resume: () => void
+  }>()
+  const [hasKeys, setHasKeys] = useState(false)
   const [isEncrypting, setIsEncrypting] = useState(false)
-  const [sentProject, setSentProject] = useState<Project>()
+  const [copiedUid, setCopiedUid] = useState<string>()
   const [zipProject, setZipProject] = useState<Project>()
   const [report, setReport] = useState<{ name: string; text: string }>()
 
@@ -74,7 +87,6 @@ export function ProjectList({ accounts, currentAccount, keysRevision, tab, onTab
   useEffect(() => {
     load()
   }, [load])
-  useDidUpdate(refresh, [keysRevision])
   useEffect(
     () => listen('progress', (progress) => setProgresses((previous) => ({ ...previous, [progress.uid]: progress }))),
     [],
@@ -86,6 +98,13 @@ export function ProjectList({ accounts, currentAccount, keysRevision, tab, onTab
     setProjects((previous) => previous?.map((project) => (project.uid === uid ? { ...project, ...changes } : project)))
   }
 
+  /** Download a project, once the user knows that its key changed, if so. */
+  function askThenPull(project: Project) {
+    const resume = () => pull(project)
+    if (project.keyAlert) setKeyAlert({ project, action: 'Download', resume })
+    else resume()
+  }
+
   async function pull(project: Project) {
     // The last one may be about a transfer
     setProgresses((previous) => ({ ...previous, [project.uid]: undefined }))
@@ -95,10 +114,10 @@ export function ProjectList({ accounts, currentAccount, keysRevision, tab, onTab
       const { report, isCancelled, isComplete, newVersionsCount, supplementsCount, ...changes } = await api.pull(
         project.uid,
       )
-      const { downloadedCount, keyAlert } = changes
+      const { downloadedCount } = changes
       update(project.uid, changes)
       // Otherwise, the user was told before the download
-      if (keyAlert && !project.keyAlert) notifyKeyAlert(project.name, keyAlert)
+      if (changes.keyAlert && !project.keyAlert) notifyKeyAlert(project.name, changes.keyAlert)
       if (isCancelled) {
         notifySuccess(
           `${project.name}: cancelled`,
@@ -113,8 +132,9 @@ export function ProjectList({ accounts, currentAccount, keysRevision, tab, onTab
       } else setReport({ name: project.name, text: report })
     } catch (e) {
       const code = e instanceof CourierError ? e.code : undefined
-      if (code === 'MissingKeyError') setKeyRequest({ project })
-      else if (code === 'MissingKeyFileError') setKeyRequest({ project, reason: (e as Error).message })
+      const resume = () => pull(project)
+      if (code === 'MissingKeyError') setKeyRequest({ project, resume })
+      else if (code === 'MissingKeyFileError') setKeyRequest({ project, reason: (e as Error).message, resume })
       else if (code !== 'CancelledError') notifyError(e)
     } finally {
       setRunningUids((previous) => previous.filter((uid) => uid !== project.uid))
@@ -135,7 +155,7 @@ export function ProjectList({ accounts, currentAccount, keysRevision, tab, onTab
 
   /** The user knows that a project is not encrypted anymore. */
   async function ignoreKeyAlert(project: Project) {
-    setAlertedProject(undefined)
+    setKeyAlert(undefined)
     try {
       await api.unlinkKeys(project.uid)
       update(project.uid, { keyAlert: null, keyNames: [] })
@@ -146,12 +166,6 @@ export function ProjectList({ accounts, currentAccount, keysRevision, tab, onTab
     } catch (e) {
       notifyError(e)
     }
-  }
-
-  function addKey(project: Project, keyName: string) {
-    setKeyRequest(undefined)
-    update(project.uid, { keyNames: [keyName] })
-    pull(project)
   }
 
   if (error) {
@@ -178,6 +192,7 @@ export function ProjectList({ accounts, currentAccount, keysRevision, tab, onTab
   const encryptedProjects = projects.filter(
     (project) => project.isEncrypted || project.keyAlert || project.stillEncryptedCount > 0,
   )
+  const copiedProject = projects.find((project) => project.uid === copiedUid)
   const tabProjects = tab === 'encryption' ? encryptedProjects : projects
   const words = search.toLowerCase().split(/\s+/)
   const shownProjects = tabProjects
@@ -202,7 +217,7 @@ export function ProjectList({ accounts, currentAccount, keysRevision, tab, onTab
         </Tabs.List>
       </Tabs>
       {tab === 'encryption' && !encryptedProjects.length ? (
-        <EncryptionIntro onEncrypt={() => setIsEncrypting(true)} onRefresh={load} />
+        <EncryptionIntro onEncrypt={() => setIsEncrypting(true)} onOpenKeys={() => setHasKeys(true)} onRefresh={load} />
       ) : (
         <>
           <Group justify='space-between'>
@@ -214,10 +229,8 @@ export function ProjectList({ accounts, currentAccount, keysRevision, tab, onTab
               onChange={(event) => setSearch(event.currentTarget.value)}
               w={320}
             />
-            <Group gap='xs'>
-              <Button variant='transparent' leftSection={<IconRefresh size={16} />} onClick={load}>
-                Refresh
-              </Button>
+            <Group gap='lg'>
+              <ListTools onOpenKeys={tab === 'encryption' ? () => setHasKeys(true) : undefined} onRefresh={load} />
               {tab === 'encryption' && (
                 <Tooltip label='Encrypt a project'>
                   <ActionIcon aria-label='Encrypt a project' onClick={() => setIsEncrypting(true)}>
@@ -263,8 +276,8 @@ export function ProjectList({ accounts, currentAccount, keysRevision, tab, onTab
                     pause={pauses[project.uid]}
                     onCancel={() => cancel(project.uid)}
                     onOpenFolder={() => api.openFolder(project.uid).catch(notifyError)}
-                    onPull={() => (project.keyAlert ? setAlertedProject(project) : pull(project))}
-                    onPush={() => setSentProject(project)}
+                    onPull={() => askThenPull(project)}
+                    onCopy={() => setCopiedUid(project.uid)}
                     onSubmitZip={() => setZipProject(project)}
                   />
                 ))}
@@ -278,19 +291,37 @@ export function ProjectList({ accounts, currentAccount, keysRevision, tab, onTab
           </ScrollArea>
         </>
       )}
-      {alertedProject && (
+      {copiedProject && (
+        <CopyModal
+          accounts={accounts}
+          currentAccount={currentAccount}
+          project={copiedProject}
+          onClose={() => setCopiedUid(undefined)}
+          onCopied={refresh}
+          onStateChange={onStateChange}
+          onCopyHere={() => {
+            setCopiedUid(undefined)
+            askThenPull(copiedProject)
+          }}
+          onKeyAlert={(resume) => setKeyAlert({ project: copiedProject, action: 'Copy', resume })}
+          onKeyNeeded={(resume, reason) => setKeyRequest({ project: copiedProject, reason, resume })}
+          onUpdated={(changes) => update(copiedProject.uid, changes)}
+        />
+      )}
+      {keyAlert && (
         <KeyAlertModal
-          project={alertedProject}
+          project={keyAlert.project}
+          action={keyAlert.action}
           onChooseKey={() => {
-            setAlertedProject(undefined)
-            setKeyRequest({ project: alertedProject, isNewKey: true })
+            setKeyAlert(undefined)
+            setKeyRequest({ project: keyAlert.project, isNewKey: true, resume: keyAlert.resume })
           }}
-          onClose={() => setAlertedProject(undefined)}
-          onDownload={() => {
-            setAlertedProject(undefined)
-            pull(alertedProject)
+          onClose={() => setKeyAlert(undefined)}
+          onContinue={() => {
+            setKeyAlert(undefined)
+            keyAlert.resume()
           }}
-          onIgnore={() => ignoreKeyAlert(alertedProject)}
+          onIgnore={() => ignoreKeyAlert(keyAlert.project)}
         />
       )}
       {keyRequest && (
@@ -298,8 +329,21 @@ export function ProjectList({ accounts, currentAccount, keysRevision, tab, onTab
           project={keyRequest.project}
           reason={keyRequest.reason}
           isNewKey={keyRequest.isNewKey}
-          onAdded={(keyName) => addKey(keyRequest.project, keyName)}
+          onAdded={(keyName) => {
+            setKeyRequest(undefined)
+            update(keyRequest.project.uid, { keyNames: [keyName] })
+            keyRequest.resume()
+          }}
           onClose={() => setKeyRequest(undefined)}
+        />
+      )}
+      {hasKeys && (
+        <KeysModal
+          onClose={() => {
+            setHasKeys(false)
+            // The icons of the projects depend on them
+            refresh()
+          }}
         />
       )}
       {isEncrypting && (
@@ -310,15 +354,6 @@ export function ProjectList({ accounts, currentAccount, keysRevision, tab, onTab
             setIsEncrypting(false)
             load()
           }}
-        />
-      )}
-      {sentProject && (
-        <PushModal
-          accounts={accounts}
-          currentAccount={currentAccount}
-          project={sentProject}
-          onClose={() => setSentProject(undefined)}
-          onPushed={refresh}
         />
       )}
       {zipProject && (
@@ -336,8 +371,14 @@ export function ProjectList({ accounts, currentAccount, keysRevision, tab, onTab
   )
 }
 
+interface EncryptionIntroProps {
+  onEncrypt: () => void
+  onOpenKeys: () => void
+  onRefresh: () => void
+}
+
 /** Shown instead of the list, as long as no project is encrypted. */
-function EncryptionIntro({ onEncrypt, onRefresh }: { onEncrypt: () => void; onRefresh: () => void }) {
+function EncryptionIntro({ onEncrypt, onOpenKeys, onRefresh }: EncryptionIntroProps) {
   return (
     <Center flex={1} bg='gray.9' p='xl' style={{ borderRadius: 'var(--mantine-radius-md)' }}>
       <Stack align='center' maw={520} ta='center'>
@@ -352,10 +393,23 @@ function EncryptionIntro({ onEncrypt, onRefresh }: { onEncrypt: () => void; onRe
         <Button size='lg' leftSection={<IconLock size={18} />} onClick={onEncrypt}>
           Encrypt a project
         </Button>
-        <Button variant='transparent' leftSection={<IconRefresh size={16} />} onClick={onRefresh}>
-          Refresh
-        </Button>
+        <ListTools onOpenKeys={onOpenKeys} onRefresh={onRefresh} />
       </Stack>
     </Center>
+  )
+}
+
+function ListTools({ onOpenKeys, onRefresh }: { onOpenKeys?: () => void; onRefresh: () => void }) {
+  return (
+    <Group gap='lg'>
+      {onOpenKeys && (
+        <Button variant='transparent' px={0} leftSection={<IconKey size={16} />} onClick={onOpenKeys}>
+          Private keys
+        </Button>
+      )}
+      <Button variant='transparent' px={0} leftSection={<IconRefresh size={16} />} onClick={onRefresh}>
+        Refresh
+      </Button>
+    </Group>
   )
 }
