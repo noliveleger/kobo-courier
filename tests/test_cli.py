@@ -1,6 +1,7 @@
 import stat
 import sys
 
+import httpx
 import pytest
 from cryptography.hazmat.primitives.serialization import (
     BestAvailableEncryption,
@@ -16,6 +17,7 @@ from kobo_courier.api.openrosa import OpenRosaClient
 from kobo_courier.constants import DEFAULT_THREADS
 from kobo_courier.crypto import load_private_key
 from kobo_courier.exceptions import (
+    ApiError,
     CourierError,
     MissingTokenError,
     PassphraseError,
@@ -216,10 +218,12 @@ def test_upload_to_another_account(server, monkeypatch, tmp_path):
         f'<{ASSET_UID} id="{ASSET_UID}"><name>Ada</name><__version__>v1</__version__>'
         f'<meta><instanceID>uuid:uuid-1</instanceID></meta></{ASSET_UID}>',
     )
-    _invoke('download', ASSET_UID)
-    arguments = ['upload', ASSET_UID, '--to-account', 'second']
+    arguments = ['upload', ASSET_UID, '--account', 'first', '--to-account', 'second']
+    with pytest.raises(CourierError, match='has not been downloaded'):
+        _invoke(*arguments, '--no-update')
     result = runner.invoke(cli.app, arguments, input='n\n')
     assert result.exit_code == 1
+    assert '1 new submissions downloaded' in result.output
     assert 'on the account second' in result.output
     assert not destination_server.asset['has_deployment']
 
@@ -253,7 +257,6 @@ def test_upload_to_another_account(server, monkeypatch, tmp_path):
     server.supplements['uuid-1'] = {
         'name': {'manual_translation': {'en': {'_versions': [version]}}}
     }
-    _invoke('download', ASSET_UID, '--account', 'first')
     arguments += ['--target-asset-uid', COPY_UID, '--yes']
     assert 'use `--supplements`' in _invoke(*arguments)
     assert destination_server.supplements == {}
@@ -268,13 +271,21 @@ def test_upload_to_another_account(server, monkeypatch, tmp_path):
     # Another one names a version that the project does not have
     xml = f'<{ASSET_UID} id="{ASSET_UID}"><__version__>v9</__version__></{ASSET_UID}>'
     server.add_submission(2, 'uuid-2', xml)
-    _invoke('download', ASSET_UID, '--account', 'first')
     result = runner.invoke(cli.app, arguments)
     (path,) = tmp_path.glob('storage/*/*/reports/*-upload-errors.csv')
     assert (result.exit_code, f'Errors: {path}' in result.output) == (1, True)
     header, error = path.read_text(encoding='utf-8-sig').splitlines()
     assert header == 'rootUuid,error'
     assert error.startswith('uuid-2,') and 'the version v9' in error
+
+    # Nothing is uploaded once the copy on this computer cannot be updated
+    server.failures = [httpx.Response(503)]
+    result = runner.invoke(cli.app, arguments)
+    assert isinstance(result.exception, ApiError)
+    assert 'use `--no-update`' in result.output
+    result = runner.invoke(cli.app, [*arguments, '--no-update'])
+    assert 'new submissions downloaded' not in result.output
+    assert '1 submissions already there' in result.output
 
 
 def test_token_is_saved_if_wanted(server):

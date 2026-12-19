@@ -46,6 +46,7 @@ from kobo_courier.crypto import (
 from kobo_courier.enketo import EnketoExport, is_export, open_export
 from kobo_courier.exceptions import (
     AccountError,
+    ApiError,
     AuthenticationError,
     ConfidentialityError,
     CourierError,
@@ -53,6 +54,7 @@ from kobo_courier.exceptions import (
     KeyStoreError,
     MissingTokenError,
     PassphraseError,
+    ProjectNotPulledError,
 )
 from kobo_courier.keys import (
     KeyStore,
@@ -657,26 +659,7 @@ def download(
 
     selected_account = _get_account(account)
     store = _get_store(project, selected_account, storage)
-    threads = threads or _get_threads(selected_account)
-    with (
-        _get_client(selected_account) as client,
-        _show_progress('Downloading', client) as on_progress,
-    ):
-        _limit_requests(threads, client)
-        report = pull_project(
-            client,
-            store,
-            KeyStore(get_config_dir()),
-            refresh,
-            on_progress,
-            threads,
-        )
-
-    _print_report(store, 'download', str(report))
-    if report.key_change:
-        error_console.print()
-        _print_key_change(report.key_change)
-    is_complete = report.is_complete
+    is_complete = _download(store, selected_account, threads, refresh)
     if decrypt_after:
         # What was downloaded is decrypted even if something is missing
         is_complete = _decrypt_submissions(store) and is_complete
@@ -690,7 +673,7 @@ def upload(
         str,
         typer.Argument(
             metavar='PROJECT|ZIP',
-            help='UID of a downloaded project, or path of a file exported by Enketo.',
+            help='UID of a project, or path of a file exported by Enketo.',
         ),
     ],
     target_asset_uid: Annotated[
@@ -730,6 +713,14 @@ def upload(
             show_default=False,
         ),
     ] = None,
+    is_updated: Annotated[
+        bool,
+        typer.Option(
+            '--update/--no-update',
+            help='Download what is new in the project first. Without it, what was '
+            'downloaded before is uploaded, e.g. if its server does not exist anymore.',
+        ),
+    ] = True,
     threads: ThreadsOption = None,
     yes: Annotated[
         bool, typer.Option('--yes', '-y', help='Do not ask to confirm.')
@@ -738,7 +729,8 @@ def upload(
     storage: StorageOption = None,
 ):
     """
-    Upload submissions to a project: an export of Enketo, or a downloaded project.
+    Upload submissions to a project: an export of Enketo, or another project, which
+    is downloaded first.
 
     What the target project already has is left out, so the same submissions can be
     uploaded to it again. The ones that were edited since replace the previous ones,
@@ -765,7 +757,7 @@ def upload(
 
     if is_export(source):
         if can_send_supplements:
-            raise CourierError('`--supplements` goes with a downloaded project')
+            raise CourierError('`--supplements` goes with a project')
         target_account = _get_account(to_account or account)
         with open_export(Path(source).expanduser()) as export:
             _push_export(
@@ -786,6 +778,8 @@ def upload(
             options, can_send_supplements=selected_account.sends_supplements
         )
     store = _get_store(source, selected_account, storage)
+    if is_updated:
+        _update_before_upload(store, selected_account, threads)
     _push_project(store, target_asset_uid, name, target_account, options, yes, threads)
 
 
@@ -1119,6 +1113,35 @@ def _decrypt_submissions(store: ProjectStore) -> bool:
         )
     _print_report(store, 'decrypt', str(report))
     return not report.failed
+
+
+def _download(
+    store: ProjectStore, account: Account, threads: int | None, refresh: bool = False
+) -> bool:
+    """
+    Download what is new in a project, and return whether nothing is missing.
+    """
+
+    threads = threads or _get_threads(account)
+    with (
+        _get_client(account) as client,
+        _show_progress('Downloading', client) as on_progress,
+    ):
+        _limit_requests(threads, client)
+        report = pull_project(
+            client,
+            store,
+            KeyStore(get_config_dir()),
+            refresh,
+            on_progress,
+            threads,
+        )
+
+    _print_report(store, 'download', str(report))
+    if report.key_change:
+        error_console.print()
+        _print_key_change(report.key_change)
+    return report.is_complete
 
 
 def _get_account(name: str | None) -> Account:
@@ -1476,6 +1499,30 @@ def _show_progress(
         yield _update
     finally:
         progress.stop()
+
+
+def _update_before_upload(
+    store: ProjectStore, account: Account, threads: int | None
+) -> None:
+    """
+    Download what is new in the project to upload. It stops if something is missing,
+    unless the user chose `--no-update`.
+    """
+
+    hint = 'To upload what is already downloaded all the same, use `--no-update`'
+    try:
+        is_complete = _download(store, account, threads)
+    except ApiError:
+        try:
+            store.get_entries()
+        except ProjectNotPulledError:
+            pass
+        else:
+            error_console.print(hint)
+        raise
+    if not is_complete:
+        error_console.print(hint)
+        raise typer.Exit(1)
 
 
 def _warn(message: str) -> None:

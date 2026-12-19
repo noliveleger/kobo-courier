@@ -6,8 +6,8 @@
 # A file exported by Enketo, or the folder it was extracted to
 kobo-courier upload path/to/MyForm.zip
 
-# A downloaded project, to another account or server. A new project is created
-# there, with its files and every version of its form
+# A project, to another account or server. What is new in it is downloaded first,
+# then a new project is created there, with its files and every version of its form
 kobo-courier upload <project uid> --to-account my-server
 
 # ... or to a project that already exists there
@@ -16,18 +16,21 @@ kobo-courier upload <project uid> --target-asset-uid <other project uid> --to-ac
 
 What the target project already has is left out. To carry on after an interruption, or
 to update a copy, give its uid to `--target-asset-uid`: without it, each `upload` of a
-downloaded project creates another one. What was uploaded is remembered in the storage
+project creates another one. What was uploaded is remembered in the storage
 folder. From another computer, or after another tool such as kobo-transfer, the project
 is read instead: the submissions it has already are recognized, and only what it lacks
 is uploaded. Its report lists everything that did not go well.
 The errors are also in a CSV file, with the `rootUuid` of each submission.
 
+- **Copy on this computer.** The data always goes through your computer, where a copy
+  stays. The upload stops if this copy cannot be fully updated. `--no-update` uploads
+  what was downloaded before, e.g. if the original server does not exist anymore.
 - **Versions.** Each submission is uploaded with the version of the form that it was
   collected with. In an existing project, versions are recognized by their questions
   and choices. A submission is refused if the project does not have its version. If it does
   not say which one it is, it gets the current version: the files of the questions that
   this version does not have are lost. The report lists these submissions and files.
-- **Submissions edited since they were uploaded.** `download` then `upload` again to the
+- **Submissions edited since they were uploaded.** `upload` again to the
   same project: the new data replaces the previous one there, as an edit, without the
   files that it has already. If somebody edited the submission in that project too,
   nothing is uploaded, theirs is kept and the report says so. Your account needs the

@@ -95,8 +95,9 @@ has no submissions yet. It asks for your keys, and can create them.
 [bold]To upload submissions[/bold]
 
 \b
-From a file exported by Enketo, or to another account or server. The second one
-creates the same project there, with all the versions of its form.
+From a file exported by Enketo, or from a project to another account or server. The
+second one downloads the project, then creates the same one there, with all the
+versions of its form.
    [cyan]kobo-courier upload path/to/MyForm.zip[/cyan]
    [cyan]kobo-courier upload aBcDeFgHiJkLmNoPqRsTuV --to-account work[/cyan]
 
