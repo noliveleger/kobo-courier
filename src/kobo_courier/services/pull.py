@@ -44,7 +44,7 @@ class PullReport:
     statuses: int = 0
     unchanged: int = 0
     deleted: int = 0
-    # Versions of the form that were deployed since the last pull
+    # Versions of the form that were deployed since the last download
     new_versions: int = 0
     # Submissions whose transcripts, translations or analysis changed
     supplements: int = 0
@@ -70,7 +70,10 @@ class PullReport:
             f'{self.updated} submissions downloaded again',
             f'{self.unchanged} submissions already up to date',
             *([f'{self.statuses} new validation statuses'] if self.statuses else []),
-            f'{self.deleted} submissions deleted from the server since the last pull',
+            (
+                f'{self.deleted} submissions deleted from the server since the last '
+                'download'
+            ),
         ]
         if self.new_versions:
             lines.append(f'{self.new_versions} new versions of the form downloaded')
@@ -136,7 +139,7 @@ def pull_project(
     """
     Bring the local copy of a project up to date with the server.
 
-    Only new and changed submissions are downloaded, so an interrupted pull
+    Only new and changed submissions are downloaded, so an interrupted download
     carries on where it stopped. `refresh` downloads everything again. Nothing
     is ever deleted locally. Once the submissions are listed, an error that stops
     everything is in the report, with what was downloaded before.

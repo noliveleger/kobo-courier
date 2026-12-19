@@ -510,7 +510,7 @@ class Bridge:
             can_send_supplements=bool(options.get('canSendSupplements')),
         )
         # The page only knows the source
-        on_progress = self._get_progress(source, 'send')
+        on_progress = self._get_progress(source, 'upload')
         threads = self._servers.get_threads(account.kpi_url)
         # An export goes with the project that receives it
         run = self._run(target_uid, account) if is_export(source) else self._run(source)
@@ -612,7 +612,7 @@ class Bridge:
                         on_progress=self._get_progress(asset_uid, 'download'),
                         threads=self._servers.get_threads(account.kpi_url),
                     )
-                store.write_report('pull', str(report))
+                store.write_report('download', str(report))
                 reports.append(str(report))
                 results = {
                     'newVersionsCount': report.new_versions,

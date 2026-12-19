@@ -7,7 +7,7 @@ import {
   IconFolder,
   IconKey,
   IconLock,
-  IconSend,
+  IconUpload,
   IconX,
 } from '@tabler/icons-react'
 import type { Project, Progress as PullProgress } from '../api'
@@ -31,7 +31,7 @@ interface ProjectRowProps {
   onSubmitZip: () => void
 }
 
-const STEPS = { download: 'Downloading', decrypt: 'Decrypting', send: 'Sending' }
+const STEPS = { download: 'Downloading', decrypt: 'Decrypting', upload: 'Uploading' }
 // Download, Update and Cancel take the same place, so that nothing moves in the row
 const ACTION_WIDTH = 120
 const NOT_DOWNLOADED = 'Nothing is downloaded yet'
@@ -155,11 +155,11 @@ export function ProjectRow({ project, tab, isRunning, isCancelling, progress, pa
                   <Button
                     variant='light'
                     size='sm'
-                    leftSection={<IconSend size={16} />}
+                    leftSection={<IconUpload size={16} />}
                     disabled={!isDownloaded || isRunning}
                     onClick={actions.onPush}
                   >
-                    Send…
+                    Upload…
                   </Button>
                 </Box>
               </Tooltip>
@@ -186,7 +186,7 @@ export function ProjectRow({ project, tab, isRunning, isCancelling, progress, pa
                     refusal={project.pushRefusal && `Not possible: ${project.pushRefusal}`}
                     onClick={actions.onSubmitZip}
                   >
-                    Submit data from ZIP…
+                    Upload a ZIP file…
                   </ActionItem>
                 </Menu.Dropdown>
               </Menu>

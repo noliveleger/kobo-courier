@@ -97,7 +97,7 @@ class SupplementsReport:
             submissions = f' of {self.refused} submissions' if self.refused else ''
             lines.append(
                 f'The transcripts, translations and analysis{submissions} were not '
-                f'sent: {self.refusal}'
+                f'uploaded: {self.refusal}'
             )
         failed = self.failed if has_failures else {}
         for title, details in (

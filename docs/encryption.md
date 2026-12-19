@@ -34,7 +34,7 @@ A name of key has no spaces, e.g. `survey-2026`. New keys are 3072-bit RSA keys;
 2048-bit keys, like those that the documentation of ODK shows, are still accepted.
 
 When the form of a project gets another key, or loses its encryption, the application
-warns, and refuses to send anything to it: see
+warns, and refuses to upload anything to it: see
 [How the data is protected](protection.md#when-the-key-of-a-project-changes).
 `kobo-courier keys remove <name> --project <project uid>` tells it that the project
 does not use that key anymore, without changing anything on the server.

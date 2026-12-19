@@ -54,11 +54,11 @@ def test_help_shows_how_to_start():
 def test_help_of_command():
     output = _get_help('help', 'accounts', 'add')
     assert '--kpi-url' in output
-    output = _get_help('help', 'pull')
+    output = _get_help('help', 'download')
     assert '--refresh' in output
 
 
-def test_pull(server, tmp_path):
+def test_download(server, tmp_path):
     server.versions['v1'] = {'survey': []}
     server.add_submission(
         1,
@@ -77,28 +77,28 @@ def test_pull(server, tmp_path):
         'secret' in path.read_text(encoding='utf-8') for path in config_files
     )
 
-    result = runner.invoke(cli.app, ['pull', ASSET_UID])
+    result = runner.invoke(cli.app, ['download', ASSET_UID])
     assert result.exit_code == 0, result.output
     assert '1 new submissions downloaded' in result.output
-    (report_path,) = tmp_path.glob('storage/*/*/reports/*-pull.txt')
+    (report_path,) = tmp_path.glob('storage/*/*/reports/*-download.txt')
     assert '1 new submissions downloaded' in report_path.read_text(encoding='utf-8')
     (path,) = tmp_path.glob('storage/*/*/submissions/uuid-1/submission.xml')
     assert 'Ada' in path.read_text(encoding='utf-8')
 
 
-def test_pull_and_decrypt(server, tmp_path):
+def test_download_and_decrypt(server, tmp_path):
     _add_account(server, 'work')
     add_encrypted_submissions(server)
     _invoke('keys', 'add', str(KEY_PATH))
     count = len(ENKETO_SUBMISSIONS)
 
-    output = _invoke('pull', ASSET_UID, '--decrypt')
+    output = _invoke('download', ASSET_UID, '--decrypt')
     assert f'{count} new submissions downloaded' in output
     assert f'{count} submissions decrypted' in output
     decrypted_paths = list(tmp_path.glob('storage/*/*/decrypted/*/submission.xml'))
     assert len(decrypted_paths) == count
 
-    output = _invoke('pull', ASSET_UID, '--decrypt')
+    output = _invoke('download', ASSET_UID, '--decrypt')
     assert f'{count} submissions already decrypted' in output
 
 
@@ -171,7 +171,7 @@ def test_passphrase_is_saved_if_wanted(server, tmp_path):
         )
     )
     _invoke('keys', 'add', str(path), input='open sesame\nn\n')
-    _invoke('pull', ASSET_UID)
+    _invoke('download', ASSET_UID)
 
     # Not saved, so it is asked for again. It is saved this time
     output = _invoke('decrypt', ASSET_UID, input='wrong\nopen sesame\ny\n')
@@ -182,7 +182,7 @@ def test_passphrase_is_saved_if_wanted(server, tmp_path):
         'sesame' in file.read_text(encoding='utf-8') for file in config_files
     )
 
-    output = _invoke('pull', ASSET_UID, '--refresh', '--decrypt')
+    output = _invoke('download', ASSET_UID, '--refresh', '--decrypt')
     assert f'{len(ENKETO_SUBMISSIONS)} submissions decrypted' in output
     assert 'Passphrase of' not in output
 
@@ -192,7 +192,7 @@ def test_passphrase_is_saved_if_wanted(server, tmp_path):
         KeyStore(tmp_path / 'config').load(key, lambda key: 'wrong')
 
 
-def test_push_to_another_account(server, monkeypatch, tmp_path):
+def test_upload_to_another_account(server, monkeypatch, tmp_path):
     destination_server = FakeDestination()
     servers = {s.url: s for s in (server, destination_server)}
     tokens = []
@@ -216,15 +216,15 @@ def test_push_to_another_account(server, monkeypatch, tmp_path):
         f'<{ASSET_UID} id="{ASSET_UID}"><name>Ada</name><__version__>v1</__version__>'
         f'<meta><instanceID>uuid:uuid-1</instanceID></meta></{ASSET_UID}>',
     )
-    _invoke('pull', ASSET_UID)
-    arguments = ['push', ASSET_UID, '--to-account', 'second']
+    _invoke('download', ASSET_UID)
+    arguments = ['upload', ASSET_UID, '--to-account', 'second']
     result = runner.invoke(cli.app, arguments, input='n\n')
     assert result.exit_code == 1
     assert 'on the account second' in result.output
     assert not destination_server.asset['has_deployment']
 
     output = _invoke(*arguments, '--yes')
-    assert '1 submissions sent' in output
+    assert '1 submissions uploaded' in output
     assert list(destination_server.submissions) == ['uuid:uuid-1']
 
     # It would be another copy, unless told otherwise
@@ -253,7 +253,7 @@ def test_push_to_another_account(server, monkeypatch, tmp_path):
     server.supplements['uuid-1'] = {
         'name': {'manual_translation': {'en': {'_versions': [version]}}}
     }
-    _invoke('pull', ASSET_UID, '--account', 'first')
+    _invoke('download', ASSET_UID, '--account', 'first')
     arguments += ['--target-asset-uid', COPY_UID, '--yes']
     assert 'use `--supplements`' in _invoke(*arguments)
     assert destination_server.supplements == {}
@@ -268,9 +268,9 @@ def test_push_to_another_account(server, monkeypatch, tmp_path):
     # Another one names a version that the project does not have
     xml = f'<{ASSET_UID} id="{ASSET_UID}"><__version__>v9</__version__></{ASSET_UID}>'
     server.add_submission(2, 'uuid-2', xml)
-    _invoke('pull', ASSET_UID, '--account', 'first')
+    _invoke('download', ASSET_UID, '--account', 'first')
     result = runner.invoke(cli.app, arguments)
-    (path,) = tmp_path.glob('storage/*/*/reports/*-push-errors.csv')
+    (path,) = tmp_path.glob('storage/*/*/reports/*-upload-errors.csv')
     assert (result.exit_code, f'Errors: {path}' in result.output) == (1, True)
     header, error = path.read_text(encoding='utf-8-sig').splitlines()
     assert header == 'rootUuid,error'
@@ -327,15 +327,15 @@ def test_permissions(server, tmp_path):
     }
     output = _invoke('projects')
     assert 'bob' in output
-    assert not any(word in output for word in ('None', 'pull', 'push'))
+    assert not any(word in output for word in ('None', 'download', 'upload'))
     with pytest.raises(CourierError, match='not allowed to see its submissions'):
-        _invoke('pull', ASSET_UID)
+        _invoke('download', ASSET_UID)
     assert not (tmp_path / 'storage').exists()
 
     server.asset['permissions'][0][
         'permission'
     ] = '/api/v2/permissions/add_submissions/'
-    assert 'push' in _invoke('projects')
+    assert 'upload' in _invoke('projects')
 
 
 def test_threads_of_server(server, tmp_path):

@@ -847,7 +847,7 @@ def test_encrypted_upload_of_submission_edited_since(
     # The project gets the rest of what it has, and the report tells about the edit
     for _ in range(2):
         report = _send(store, key_store, destination_server)
-        assert 'edited since it was sent' in report.failed['uuid-1']
+        assert 'edited since it was uploaded' in report.failed['uuid-1']
         assert len(destination_server.submissions['uuid:uuid-1']['files']) == 3
 
 
@@ -1091,7 +1091,7 @@ def test_version_is_required(server, store, key_store, destination_server):
     options = PushOptions(is_version_optional=True)
     report = _send(store, key_store, destination_server, options)
     assert (report.sent, report.is_complete) == (1, True)
-    assert 'Sent with the current version' in str(report)
+    assert 'Uploaded with the current version' in str(report)
     assert _get_sent(destination_server, 'uuid-1').findtext('__version__') == 'd3'
 
 

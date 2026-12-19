@@ -2,9 +2,10 @@
 
 # Downloading submissions
 
-`kobo-courier help` explains where to start with the commands, and `kobo-courier help pull`
-gives the options of a command. `kobo-courier ui` opens the same application in a window: it
-shares its accounts, its keys and its [files](files.md) with the commands.
+`kobo-courier help` explains where to start with the commands, and `kobo-courier help
+download` gives the options of a command. `kobo-courier ui` opens the same application
+in a window: it shares its accounts, its keys and its [files](files.md) with the
+commands.
 
 ```shell
 # The API token is in KoboToolbox, under Account settings > Security. It is asked
@@ -18,20 +19,20 @@ kobo-courier accounts use my-account
 
 kobo-courier projects   # with what your account is allowed to do with each of them
 
-# Only for encrypted projects, `pull` needs it. The key stays where it is
+# Only for encrypted projects, `download` needs it. The key stays where it is
 kobo-courier keys add path/to/MyPrivateKey.pem --project <project uid>
 
-kobo-courier pull <project uid>
+kobo-courier download <project uid>
 # For an encrypted project. `kobo-courier decrypt <project uid>` also does it later,
 # without downloading anything
-kobo-courier pull <project uid> --decrypt
+kobo-courier download <project uid> --decrypt
 ```
 
 Without a saved token, each command asks for it, and the window asks once each time it is
 opened. A scheduled task can get it from the `KOBO_COURIER_TOKEN_MY_ACCOUNT` environment
 variable, for an account called `my-account`.
 
-`pull` only downloads what is new or has changed, and carries on where it stopped
+`download` only downloads what is new or has changed, and carries on where it stopped
 if it was interrupted. That includes the transcripts, the translations and the
 qualitative analysis, even when the submission itself did not change. A new validation
 status is saved without downloading anything else, and an edited submission keeps the

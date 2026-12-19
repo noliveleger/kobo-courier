@@ -382,7 +382,7 @@ def test_transfers_of_busy_server(bridge, server, destination_server, events):
 
     result = _get_data(bridge.push(ASSET_UID, 'other', COPY_UID, None, {}))
     assert (result['isInterrupted'], result['isComplete']) == (False, True)
-    assert '1 validation statuses sent' in result['report']
+    assert '1 validation statuses uploaded' in result['report']
     plan = _get_data(bridge.prepare_push(ASSET_UID, 'other', COPY_UID))
     assert plan['statusesCount'] == 0
 
@@ -426,7 +426,7 @@ def test_push_project(bridge, server, destination_server, events):
     assert list(destination_server.submissions) == ['uuid:uuid-1']
     assert events[-1] == (
         'progress',
-        {'uid': ASSET_UID, 'step': 'send', 'done': 2, 'total': 2},
+        {'uid': ASSET_UID, 'step': 'upload', 'done': 2, 'total': 2},
     )
     assert list(destination_server.supplements) == ['uuid-1']
 
@@ -496,7 +496,7 @@ def test_push_export(bridge, destination_server, tmp_path):
     assert plan['otherFormIds'] == []
     options = {'canSendDrafts': True}
     result = _get_data(bridge.push(str(path), 'other', COPY_UID, None, options))
-    assert '1 submissions sent' in result['report']
+    assert '1 submissions uploaded' in result['report']
     assert (result['errors'], result['errorLog']) == ([], None)
 
     plan = _get_data(bridge.prepare_push(str(path), 'work', ASSET_UID))

@@ -208,9 +208,9 @@ class PushReport:
         """
 
         lines = [
-            f'{self.sent} submissions sent',
+            f'{self.sent} submissions uploaded',
             f'{self.unchanged} submissions already there',
-            f'{len(self.failed)} submissions could not be sent',
+            f'{len(self.failed)} submissions could not be uploaded',
         ]
         if self.copied_versions:
             lines.insert(0, f'{self.copied_versions} versions of the form deployed')
@@ -223,7 +223,7 @@ class PushReport:
         if self.drafts:
             lines.append(
                 f'{self.drafts} left out because they are drafts. Finalize them in '
-                'Enketo, then export them again, or choose to send them as they are'
+                'Enketo, then export them again, or choose to upload them as they are'
             )
         if self.interruption:
             lines += [
@@ -234,7 +234,7 @@ class PushReport:
         elif self.is_cancelled:
             lines += ['', 'Cancelled before the end', CARRY_ON_MESSAGE]
         if self.failed and has_errors:
-            lines += ['', 'Not sent:']
+            lines += ['', 'Not uploaded:']
             lines += [f'- {name}: {why}' for name, why in sorted(self.failed.items())]
         for message, names in sorted(self.warnings.items()):
             if has_errors or message not in ERROR_MESSAGES:
@@ -643,7 +643,7 @@ def write_push_report(
     """
 
     errors = [(error.root_uuid, str(error)) for error in report.errors]
-    return store.write_report('push', str(report), name, errors)
+    return store.write_report('upload', str(report), name, errors)
 
 
 class _Sender:

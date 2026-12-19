@@ -13,8 +13,8 @@ kobo-courier servers set https://kf.example.org --threads 2
 
 ## When the server has problems
 
-`pull` and `push` take care of it. Each time they stop, the report says why, and the same
-command carries on from there (for `push`, with `--target-asset-uid`).
+`download` and `upload` take care of it. Each time they stop, the report says why, and
+the same command carries on from there (for `upload`, with `--target-asset-uid`).
 
 | The server | What happens |
 |---|---|
@@ -25,4 +25,4 @@ command carries on from there (for `push`, with `--target-asset-uid`).
 
 ---
 
-← Previous: [Sending submissions](transfer.md) | [Index](README.md) | Next: [Files](files.md) →
+← Previous: [Uploading submissions](transfer.md) | [Index](README.md) | Next: [Files](files.md) →

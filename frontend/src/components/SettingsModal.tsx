@@ -58,8 +58,8 @@ export function SettingsModal({ account, maxThreads, onChange, onClose }: Settin
         >
           <Checkbox
             mt='xs'
-            label='Also send them to other projects'
-            description='It is slower, and the automatic ones become manual. You can still choose each time you send a project'
+            label='Also upload them to other projects'
+            description='It is slower, and the automatic ones become manual. You can still choose each time you upload a project'
             checked={account.sendsSupplements}
             onChange={(event) =>
               api.setSupplements(account.name, event.currentTarget.checked).then(onChange, notifyError)

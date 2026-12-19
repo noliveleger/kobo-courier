@@ -129,9 +129,9 @@ export interface Target {
 }
 
 export interface Progress {
-  /** What is processed: the uid of a project, or the path of a file to send. */
+  /** What is processed: the uid of a project, or the path of a file to upload. */
   uid: string
-  step: 'download' | 'decrypt' | 'send'
+  step: 'download' | 'decrypt' | 'upload'
   done: number
   total: number
 }

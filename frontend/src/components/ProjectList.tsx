@@ -42,7 +42,7 @@ interface ProjectListProps {
 const DESCRIPTIONS: Record<ProjectTab, string> = {
   encryption:
     'The projects whose data is encrypted. Their submissions are decrypted on this computer, once they are downloaded',
-  transfer: 'Download the submissions of a project, then send them to another project, account or server',
+  transfer: 'Download the submissions of a project, then upload them to another project, account or server',
 }
 
 export function ProjectList({ accounts, currentAccount, keysRevision, tab, onTabChange }: ProjectListProps) {

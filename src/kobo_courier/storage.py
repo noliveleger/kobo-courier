@@ -46,7 +46,7 @@ class SubmissionEntry:
     is_encrypted: bool
     # `{local name: name in the submission}`
     files: dict[str, str] = field(default_factory=dict)
-    # `{name: reason}`, the next pull tries again
+    # `{name: reason}`, the next download tries again
     missing_files: dict[str, str] = field(default_factory=dict)
     # Files that were deleted from the server, there is no point in trying again
     deleted_files: list[str] = field(default_factory=list)

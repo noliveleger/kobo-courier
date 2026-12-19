@@ -21,7 +21,7 @@ function getResultTitle({ isCancelled, isComplete, isInterrupted }: PushResult) 
   return isComplete ? 'Transfer complete' : 'Transfer complete, with problems'
 }
 
-/** Tells what is going to be sent, sends it, then shows the report. */
+/** Tells what is going to be uploaded, uploads it, then shows the report. */
 export function TransferModal({ title, accountName, transfer, children, onClose, onSend }: TransferModalProps) {
   const { plan, options, progress, pause, isSending, isCancelling, result, error } = transfer
 
@@ -74,18 +74,20 @@ export function TransferModal({ title, accountName, transfer, children, onClose,
             {plan.otherFormIds.length > 0 && (
               <Alert type='warning'>
                 This file seems to come from another project ({plan.otherFormIds.join(', ')}). The submissions that were
-                collected with a version of the form that this project does not have will not be sent.
+                collected with a version of the form that this project does not have will not be uploaded.
               </Alert>
             )}
             <List>
-              <List.Item>{plural(sentCount, 'submission')} to send</List.Item>
+              <List.Item>{plural(sentCount, 'submission')} to upload</List.Item>
               {plan.versionsCount > 0 && (
                 <List.Item>{plural(plan.versionsCount, 'version')} of the form to deploy</List.Item>
               )}
               {plan.statusesCount > 0 && (
-                <List.Item>{plural(plan.statusesCount, 'validation status', 'validation statuses')} to send</List.Item>
+                <List.Item>
+                  {plural(plan.statusesCount, 'validation status', 'validation statuses')} to upload
+                </List.Item>
               )}
-              {plan.isEncrypted && <List.Item>Encrypted on this computer before they are sent</List.Item>}
+              {plan.isEncrypted && <List.Item>Encrypted on this computer before they are uploaded</List.Item>}
             </List>
             {plan.lostCount > 0 && (
               <Alert type='warning'>
@@ -95,13 +97,13 @@ export function TransferModal({ title, accountName, transfer, children, onClose,
             )}
             {plan.draftsCount > 0 && (
               <Checkbox
-                label={`Also send ${plural(plan.draftsCount, 'draft')}`}
+                label={`Also upload ${plural(plan.draftsCount, 'draft')}`}
                 description='They may be incomplete, and hold data of hidden questions'
                 {...getOptionProps('canSendDrafts')}
               />
             )}
             <Checkbox
-              label='Also send the submissions that do not say their version of the form'
+              label='Also upload the submissions that do not say their version of the form'
               description='As if they were collected with the current one. They may lose files'
               {...getOptionProps('isVersionOptional')}
             />
@@ -110,7 +112,7 @@ export function TransferModal({ title, accountName, transfer, children, onClose,
                 <Stack gap='xs'>
                   This data is encrypted, but the project that receives it is not. Whoever has access to that project
                   could read it.
-                  <Checkbox label='Send it decrypted anyway' {...getOptionProps('canSendDecrypted')} />
+                  <Checkbox label='Upload it decrypted anyway' {...getOptionProps('canSendDecrypted')} />
                 </Stack>
               </Alert>
             )}
@@ -121,11 +123,11 @@ export function TransferModal({ title, accountName, transfer, children, onClose,
           <Stack gap={4}>
             <Text size='xs'>
               {isCancelling
-                ? 'Cancelling, once the submissions in progress are sent…'
+                ? 'Cancelling, once the submissions in progress are uploaded…'
                 : pause > 0
                   ? `Server is busy, trying again in ${pause} s`
                   : progress
-                    ? `Sending: ${progress.done.toLocaleString()} of ${progress.total.toLocaleString()}`
+                    ? `Uploading: ${progress.done.toLocaleString()} of ${progress.total.toLocaleString()}`
                     : 'Preparing the project…'}
             </Text>
             <Progress value={progress?.total ? (100 * progress.done) / progress.total : 0} bg='gray.6' />
@@ -142,7 +144,7 @@ export function TransferModal({ title, accountName, transfer, children, onClose,
             loading={isSending}
             disabled={!plan || isBlocked || !(sentCount || plan.versionsCount || plan.statusesCount || hasSupplements)}
           >
-            Send {sentCount > 0 && plural(sentCount, 'submission')}
+            Upload {sentCount > 0 && plural(sentCount, 'submission')}
           </Button>
         </Group>
       </Stack>

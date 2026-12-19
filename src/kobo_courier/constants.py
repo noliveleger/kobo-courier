@@ -68,7 +68,7 @@ ENVELOPE_NAMESPACE = 'http://opendatakit.org/submissions'
 OPENROSA_NAMESPACE = 'http://openrosa.org/xforms'
 
 HELP = """
-Download, decrypt and send KoboToolbox submissions.
+Download, decrypt and upload KoboToolbox submissions.
 
 [bold]Getting started[/bold]
 
@@ -82,8 +82,8 @@ Download, decrypt and send KoboToolbox submissions.
    [cyan]kobo-courier keys add path/to/MyPrivateKey.pem \\
        --project aBcDeFgHiJkLmNoPqRsTuV[/cyan]
 4. Download its submissions to ./storage. `--decrypt` also decrypts them.
-   [cyan]kobo-courier pull aBcDeFgHiJkLmNoPqRsTuV[/cyan]
-   [cyan]kobo-courier pull aBcDeFgHiJkLmNoPqRsTuV --decrypt[/cyan]
+   [cyan]kobo-courier download aBcDeFgHiJkLmNoPqRsTuV[/cyan]
+   [cyan]kobo-courier download aBcDeFgHiJkLmNoPqRsTuV --decrypt[/cyan]
 
 [bold]To create an encrypted project[/bold]
 
@@ -92,13 +92,13 @@ From an XLSForm, which creates the project on your account, or from a project th
 has no submissions yet. It asks for your keys, and can create them.
    [cyan]kobo-courier encrypt path/to/MyForm.xlsx[/cyan]
 
-[bold]To send submissions[/bold]
+[bold]To upload submissions[/bold]
 
 \b
 From a file exported by Enketo, or to another account or server. The second one
 creates the same project there, with all the versions of its form.
-   [cyan]kobo-courier push path/to/MyForm.zip[/cyan]
-   [cyan]kobo-courier push aBcDeFgHiJkLmNoPqRsTuV --to-account work[/cyan]
+   [cyan]kobo-courier upload path/to/MyForm.zip[/cyan]
+   [cyan]kobo-courier upload aBcDeFgHiJkLmNoPqRsTuV --to-account work[/cyan]
 
 [bold]With several accounts[/bold]
 

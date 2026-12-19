@@ -8,14 +8,14 @@ import { TransferModal } from './TransferModal'
 interface PushModalProps {
   accounts: Account[]
   currentAccount: Account
-  /** The downloaded project to send. */
+  /** The downloaded project to upload. */
   project: Project
   onClose: () => void
-  /** Called once something was sent. */
+  /** Called once something was uploaded. */
   onPushed: () => void
 }
 
-/** Sends the submissions of a project to another one. */
+/** Uploads the submissions of a project to another one. */
 export function PushModal({ accounts, currentAccount, project, onClose, onPushed }: PushModalProps) {
   const [accountName, setAccountName] = useState(currentAccount.name)
   const [targets, setTargets] = useState<Target[]>()
@@ -46,7 +46,7 @@ export function PushModal({ accounts, currentAccount, project, onClose, onPushed
 
   return (
     <TransferModal
-      title={`Send the submissions of ${project.name}`}
+      title={`Upload the submissions of ${project.name}`}
       accountName={accountName}
       transfer={transfer}
       onClose={onClose}
@@ -103,10 +103,10 @@ export function PushModal({ accounts, currentAccount, project, onClose, onPushed
         </Alert>
       )}
       <Checkbox
-        label='Also send transcripts, translations and qualitative analysis'
+        label='Also upload transcripts, translations and qualitative analysis'
         description={
           plan?.supplementsRefusal
-            ? `None will be sent: ${plan.supplementsRefusal}`
+            ? `None will be uploaded: ${plan.supplementsRefusal}`
             : plan
               ? `Those of ${plural(plan.supplementsCount, 'submission')}. ${supplementsWarning}`
               : supplementsWarning

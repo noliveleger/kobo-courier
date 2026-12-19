@@ -45,11 +45,11 @@ class StatusesReport:
     def describe(self, has_failures: bool = True) -> str:
         lines = []
         if self.sent:
-            lines.append(f'{self.sent} validation statuses sent')
+            lines.append(f'{self.sent} validation statuses uploaded')
         if self.refusal:
             lines.append(
                 f'The validation statuses of {self.refused} submissions were not '
-                f'sent: {self.refusal}'
+                f'uploaded: {self.refusal}'
             )
         failed = self.failed if has_failures else {}
         for title, details in (

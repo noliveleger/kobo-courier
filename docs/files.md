@@ -17,7 +17,7 @@ storage/<server>/<project uid>/
 │   ├── versions/<uid>.json        each deployed version of the form
 │   ├── form_media/                files that the form uses
 │   └── map_layers/                layers added to the map
-└── .courier/                      hidden: what was downloaded and sent
+└── .courier/                      hidden: what was downloaded and uploaded
 ```
 
 The accounts, the registered keys and the settings of the servers are in the folder

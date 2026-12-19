@@ -82,8 +82,8 @@ has another key, or none:
 
 - `kobo-courier projects` marks it **key changed**. The window shows a red triangle next
   to it, and asks what to do before a download;
-- `pull` warns, and still downloads;
-- `push` refuses to send anything to it, so that nothing goes to a key that is not
+- `download` warns, and still downloads;
+- `upload` refuses to upload anything to it, so that nothing goes to a key that is not
   yours.
 
 If you made the change yourself, tell kobo-courier: `keys add path/to/NewPrivateKey.pem
@@ -121,9 +121,9 @@ macOS, LUKS on Linux), and delete the decrypted files once you no longer need th
 > [!NOTE]
 > **macOS and Linux:** only your user can open the folders of the submissions.
 
-To send encrypted submissions to another project, kobo-courier decrypts them on your
+To upload encrypted submissions to another project, kobo-courier decrypts them on your
 computer and encrypts them again with the key of the other project, before anything is
-sent. See [Sending submissions](transfer.md).
+uploaded. See [Uploading submissions](transfer.md).
 
 ## What cannot be done
 
@@ -135,4 +135,4 @@ sent. See [Sending submissions](transfer.md).
 
 ---
 
-← Previous: [Encrypted projects](encryption.md) | [Index](README.md) | Next: [Sending submissions](transfer.md) →
+← Previous: [Encrypted projects](encryption.md) | [Index](README.md) | Next: [Uploading submissions](transfer.md) →

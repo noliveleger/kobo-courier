@@ -58,7 +58,7 @@ def store(tmp_path):
 
 
 def test_statuses_are_copied(copied, destination_server, store, key_store):
-    assert '3 validation statuses sent' in str(copied)
+    assert '3 validation statuses uploaded' in str(copied)
     assert destination_server.statuses == {
         'uuid:uuid-1': APPROVED,
         'uuid:uuid-2': NOT_APPROVED,

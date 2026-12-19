@@ -205,7 +205,7 @@ def test_disabled(server, store, key_store, destination_server):
     _pull(server, store, key_store)
     report = _send(store, key_store, destination_server, is_enabled=False)
     assert (report.sent, report.is_complete) == (1, True)
-    assert 'of 1 submissions were not sent: the option was off' in str(report)
+    assert 'of 1 submissions were not uploaded: the option was off' in str(report)
     assert destination_server.advanced_features == {}
     assert destination_server.supplements == {}
 
@@ -224,7 +224,7 @@ def test_encrypted_project_gets_nothing(server, store, key_store, destination_se
     destination_server.deploy(form)
     report = _send(store, key_store, destination_server)
     assert (report.sent, report.is_complete) == (1, True)
-    assert 'of 1 submissions were not sent: the project is encrypted' in str(report)
+    assert 'of 1 submissions were not uploaded: the project is encrypted' in str(report)
     assert destination_server.advanced_features == {}
     assert destination_server.supplements == {}
 
@@ -254,7 +254,7 @@ def test_nothing_to_send(server, store, key_store, destination_server):
     destination_server.deploy(_form())
     report = _send(store, key_store, destination_server)
     assert (report.sent, report.is_complete) == (1, True)
-    assert 'analysis were not sent: update the project first' in str(report)
+    assert 'analysis were not uploaded: update the project first' in str(report)
 
     _pull(server, store, key_store)
     report = _send(store, key_store, destination_server)

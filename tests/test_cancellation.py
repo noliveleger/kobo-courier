@@ -127,14 +127,14 @@ def test_push(bridge, server, destination_server, transports):
     result = _get_data(bridge.push(ASSET_UID, 'other', None, 'Copy', {}))
     assert (result['isCancelled'], result['isComplete']) == (True, False)
     assert (result['errors'], result['errorLog']) == ([], None)
-    assert '2 submissions sent' in result['report']
+    assert '2 submissions uploaded' in result['report']
     assert 'Cancelled before the end' in result['report']
     assert result['targetUid'] == COPY_UID
     assert len(destination_server.submissions) == 2
 
     result = _get_data(bridge.push(ASSET_UID, 'other', COPY_UID, None, {}))
     assert result['isComplete']
-    assert '2 submissions sent' in result['report']
+    assert '2 submissions uploaded' in result['report']
     assert len(destination_server.submissions) == 4
 
 

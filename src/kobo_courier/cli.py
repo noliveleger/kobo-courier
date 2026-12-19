@@ -112,9 +112,9 @@ class _WorkflowGroup(TyperGroup):
         'accounts',
         'projects',
         'keys',
-        'pull',
+        'download',
         'decrypt',
-        'push',
+        'upload',
         'encrypt',
         'servers',
         'ui',
@@ -447,7 +447,7 @@ def encrypt(
 def show_help(
     ctx: typer.Context,
     command: Annotated[
-        list[str] | None, typer.Argument(help='e.g. `pull` or `accounts add`.')
+        list[str] | None, typer.Argument(help='e.g. `download` or `accounts add`.')
     ] = None,
 ):
     """
@@ -497,7 +497,7 @@ def list_accounts():
             account.username,
             account.kpi_url,
             account.kc_url,
-            'Downloaded, sent' if account.sends_supplements else 'Downloaded',
+            'Downloaded, uploaded' if account.sends_supplements else 'Downloaded',
         )
     console.print(table)
 
@@ -613,8 +613,8 @@ def projects(account: AccountOption = None):
             if project['uid'] in key_changes:
                 statuses.append('[bold red]key changed[/bold red]')
             refusals = {
-                'pull': get_pull_refusal(project, username),
-                'push': get_push_refusal(project, username),
+                'download': get_pull_refusal(project, username),
+                'upload': get_push_refusal(project, username),
             }
             table.add_row(
                 project['uid'],
@@ -631,7 +631,7 @@ def projects(account: AccountOption = None):
 
 
 @app.command()
-def pull(
+def download(
     project: ProjectArgument,
     decrypt_after: Annotated[
         bool,
@@ -650,9 +650,9 @@ def pull(
 
     \b
     Examples:
-    [cyan]kobo-courier pull aBcDeFgHiJkLmNoPqRsTuV[/cyan]
-    [cyan]kobo-courier pull aBcDeFgHiJkLmNoPqRsTuV --decrypt[/cyan]
-    [cyan]kobo-courier pull aBcDeFgHiJkLmNoPqRsTuV --storage ~/surveys[/cyan]
+    [cyan]kobo-courier download aBcDeFgHiJkLmNoPqRsTuV[/cyan]
+    [cyan]kobo-courier download aBcDeFgHiJkLmNoPqRsTuV --decrypt[/cyan]
+    [cyan]kobo-courier download aBcDeFgHiJkLmNoPqRsTuV --storage ~/surveys[/cyan]
     """
 
     selected_account = _get_account(account)
@@ -672,7 +672,7 @@ def pull(
             threads,
         )
 
-    _print_report(store, 'pull', str(report))
+    _print_report(store, 'download', str(report))
     if report.key_change:
         error_console.print()
         _print_key_change(report.key_change)
@@ -685,7 +685,7 @@ def pull(
 
 
 @app.command()
-def push(
+def upload(
     source: Annotated[
         str,
         typer.Argument(
@@ -709,22 +709,23 @@ def push(
         bool,
         typer.Option(
             '--optional-version',
-            help='Also send the submissions that do not say which version of the form '
-            'they were collected with, with the current one. They may lose files.',
+            help='Also upload the submissions that do not say which version of the '
+            'form they were collected with, with the current one. They may lose '
+            'files.',
         ),
     ] = False,
     can_send_decrypted: Annotated[
         bool,
         typer.Option(
             '--decrypted',
-            help='Allow to send encrypted data to a project that is not encrypted.',
+            help='Allow to upload encrypted data to a project that is not encrypted.',
         ),
     ] = False,
     can_send_drafts: Annotated[
         bool,
         typer.Option(
             '--drafts',
-            help='Also send the drafts of an export of Enketo, as they are. They may '
+            help='Also upload the drafts of an export of Enketo, as they are. They may '
             'be incomplete.',
         ),
     ] = False,
@@ -732,7 +733,7 @@ def push(
         bool | None,
         typer.Option(
             '--supplements/--no-supplements',
-            help='Also send the transcripts, the translations and the qualitative '
+            help='Also upload the transcripts, the translations and the qualitative '
             'analysis, which is slower. They all become manual. Without it, the '
             'setting of the account decides, see `kobo-courier accounts set`.',
             show_default=False,
@@ -746,20 +747,20 @@ def push(
     storage: StorageOption = None,
 ):
     """
-    Send submissions to a project: an export of Enketo, or a downloaded project.
+    Upload submissions to a project: an export of Enketo, or a downloaded project.
 
     What the target project already has is left out, so the same submissions can be
-    sent to it again. The ones that were edited since replace the previous ones, unless
-    somebody edited them there too.
+    uploaded to it again. The ones that were edited since replace the previous ones,
+    unless somebody edited them there too.
 
-    If the project is encrypted, everything is encrypted here before it is sent.
+    If the project is encrypted, everything is encrypted here before it is uploaded.
     Data that is encrypted already is decrypted first, which needs its private key.
 
     \b
     Examples:
-    [cyan]kobo-courier push path/to/MyForm_2026-12-12.zip[/cyan]
-    [cyan]kobo-courier push aBcDeFgHiJkLmNoPqRsTuV --to-account work[/cyan]
-    [cyan]kobo-courier push aBcDeFgHiJkLmNoPqRsTuV \\
+    [cyan]kobo-courier upload path/to/MyForm_2026-12-12.zip[/cyan]
+    [cyan]kobo-courier upload aBcDeFgHiJkLmNoPqRsTuV --to-account work[/cyan]
+    [cyan]kobo-courier upload aBcDeFgHiJkLmNoPqRsTuV \\
         --target-asset-uid aXyZeFgHiJkLmNoPqRsTuV[/cyan]
     """
 
@@ -841,7 +842,7 @@ def set_account(
         bool,
         typer.Option(
             '--supplements/--no-supplements',
-            help='Whether `push` also sends the transcripts, the translations and the '
+            help='Whether `upload` includes the transcripts, the translations and the '
             'qualitative analysis of its projects. It is slower.',
             show_default=False,
         ),
@@ -857,8 +858,8 @@ def set_account(
 
     AccountStore(get_config_dir()).set_supplements(name, sends_supplements)
     console.print(
-        f'{name}: transcripts, translations and analysis are '
-        f'downloaded{", and sent too" if sends_supplements else ", but not sent"}',
+        f'{name}: transcripts, translations and analysis are downloaded'
+        f'{", and uploaded too" if sends_supplements else ", but not uploaded"}',
         soft_wrap=True,
     )
 
@@ -1088,7 +1089,7 @@ def _confirm_sending(
         )
     destination = 'new project' if is_new_project else 'project'
     console.print(
-        f'\n{", ".join(details)} to send to the {destination} '
+        f'\n{", ".join(details)} to upload to the {destination} '
         f'[bold]{escape(project_name)}[/bold], on the account [bold]{account}[/bold]',
         highlight=False,
         soft_wrap=True,
@@ -1232,16 +1233,16 @@ def _print_push_hints(report: PushReport) -> None:
     """
 
     if report.drafts:
-        console.print('To send the drafts as they are, use `--drafts`')
+        console.print('To upload the drafts as they are, use `--drafts`')
     if report.has_unknown_versions:
         console.print(
-            'To send the submissions that do not say their version of the form, use '
+            'To upload the submissions that do not say their version of the form, use '
             '`--optional-version`',
             soft_wrap=True,
         )
     if report.supplements.is_disabled:
         console.print(
-            'To send the transcripts, the translations and the analysis, use '
+            'To upload the transcripts, the translations and the analysis, use '
             '`--supplements`. `kobo-courier accounts set` makes it the default',
             soft_wrap=True,
         )
@@ -1346,7 +1347,7 @@ def _push_export(
         if options.can_send_drafts:
             submissions_count += len(export.drafts)
         _confirm_sending(submissions_count, destination.name, account, yes)
-        with _show_progress('Sending', kpi, openrosa) as on_progress:
+        with _show_progress('Uploading', kpi, openrosa) as on_progress:
             report = push_export(
                 store,
                 export,
@@ -1414,13 +1415,13 @@ def _push_project(
         )
 
         if not asset_uid:
-            with _show_progress('Sending the files of the form', kpi) as on_progress:
+            with _show_progress('Uploading the files of the form', kpi) as on_progress:
                 asset_uid = create_copy(store, kpi, name, on_progress, threads)
             destination = Destination(kpi, openrosa, asset_uid)
             console.print(
                 f'Project created: {escape(title)} ({asset_uid})', soft_wrap=True
             )
-        with _show_progress('Sending', kpi, openrosa) as on_progress:
+        with _show_progress('Uploading', kpi, openrosa) as on_progress:
             report = push_project(
                 store,
                 destination,
