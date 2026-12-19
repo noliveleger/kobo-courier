@@ -38,6 +38,11 @@ const NOT_DOWNLOADED = 'Nothing is downloaded yet'
 
 export function ProjectRow({ project, tab, isRunning, isCancelling, progress, pause, ...actions }: ProjectRowProps) {
   const isDownloaded = project.downloadedCount > 0
+  // The question about its key comes with the download, even if there is nothing to download
+  const isEmpty = project.submissionsCount === 0 && !isDownloaded && !project.keyAlert
+  const downloadRefusal = project.pullRefusal
+    ? `Cannot be downloaded: ${project.pullRefusal}`
+    : isEmpty && 'It has no submissions yet'
 
   return (
     <Table.Tr>
@@ -119,7 +124,7 @@ export function ProjectRow({ project, tab, isRunning, isCancelling, progress, pa
               Cancel
             </Button>
           ) : (
-            <Tooltip label={`Cannot be downloaded: ${project.pullRefusal}`} disabled={!project.pullRefusal}>
+            <Tooltip label={downloadRefusal} disabled={!downloadRefusal}>
               {/* A disabled button does not tell that the mouse is over it */}
               <Box>
                 <Button
@@ -127,7 +132,7 @@ export function ProjectRow({ project, tab, isRunning, isCancelling, progress, pa
                   size='sm'
                   w={ACTION_WIDTH}
                   leftSection={<IconDownload size={16} />}
-                  disabled={Boolean(project.pullRefusal)}
+                  disabled={Boolean(downloadRefusal)}
                   onClick={actions.onPull}
                 >
                   {isDownloaded ? 'Update' : 'Download'}
