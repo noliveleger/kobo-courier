@@ -23,6 +23,10 @@ export interface Key {
   name: string
   fingerprint: string
   projects: string[]
+  /** Where the private key was when it was added. */
+  path: string
+  /** The ones that hold it, none if the private key is not there anymore. */
+  files: string[]
 }
 
 export interface EncryptionPlan {
@@ -227,7 +231,7 @@ export const api = {
   registerKey: (path: string, name: string, passphrase: string, isSaved: boolean) =>
     call<string>('register_key', path, name, passphrase, isSaved),
   removeAccount: (name: string) => call<AppState>('remove_account', name),
-  removeKey: (name: string) => call<null>('remove_key', name),
+  removeKey: (name: string, withFiles: boolean) => call<null>('remove_key', name, withFiles),
   /** Return where the user saved it, if they did. */
   saveErrorLog: (path: string) => call<string | null>('save_error_log', path),
   setThreads: (kpiUrl: string, threads: number) => call<AppState>('set_threads', kpiUrl, threads),

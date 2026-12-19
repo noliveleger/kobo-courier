@@ -283,6 +283,8 @@ class Bridge:
                 'name': key.name,
                 'fingerprint': key.fingerprint,
                 'projects': list(key.projects.values()),
+                'path': key.path,
+                'files': [str(path) for path in self._keys.get_files(key)],
             }
             for key in self._keys.get_all()
         ]
@@ -659,12 +661,12 @@ class Bridge:
         return self._get_state()
 
     @exposed
-    def remove_key(self, name: str) -> None:
+    def remove_key(self, name: str, with_files: bool = False) -> None:
         """
-        Forget a key. Its file is kept.
+        Forget a key, and delete its files if `with_files`.
         """
 
-        self._keys.remove(name)
+        self._keys.remove(name, bool(with_files))
 
     @exposed
     def save_error_log(self, path: str) -> str | None:

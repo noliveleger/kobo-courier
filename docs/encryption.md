@@ -28,7 +28,8 @@ somewhere else**: if this folder is lost, so is the data.
 Each project can have its own key. The form holds the public one, which tells the
 application which private key to use, and `kobo-courier keys list` shows the projects
 of each key. Private keys are never sent, nor copied: the application only remembers
-where they are.
+where they are. The window can also delete the files of a key that it forgets, if you ask
+for it: without another copy, the data encrypted with that key is lost.
 
 A name of key has no spaces, e.g. `survey-2026`. New keys are 3072-bit RSA keys;
 2048-bit keys, like those that the documentation of ODK shows, are still accepted.

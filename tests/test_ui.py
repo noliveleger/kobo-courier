@@ -210,6 +210,30 @@ def test_new_key_of_project(bridge, server, tmp_path):
     assert project['keyAlert'] is None
 
 
+@pytest.mark.parametrize('passphrase', ['', 'secret'])
+def test_remove_key_with_its_files(bridge, tmp_path, passphrase):
+    path = tmp_path.resolve() / 'survey.pem'
+    public_key_path = path.with_name('survey-public.pem')
+    _get_data(bridge.create_key(str(path), 'survey', passphrase, False))
+    (key,) = _get_data(bridge.get_keys())
+    assert key['files'] == [str(path), str(public_key_path)]
+
+    # Another key took its place, it must not be deleted
+    pem = path.read_bytes()
+    path.write_bytes(KEY_PATH.read_bytes())
+    (key,) = _get_data(bridge.get_keys())
+    assert (key['path'], key['files']) == (str(path), [])
+    error = bridge.remove_key('survey', True)['error']
+    assert error['code'] == 'MissingKeyFileError'
+    assert path.read_bytes() == KEY_PATH.read_bytes()
+    assert len(_get_data(bridge.get_keys())) == 1
+
+    path.write_bytes(pem)
+    _get_data(bridge.remove_key('survey', True))
+    assert _get_data(bridge.get_keys()) == []
+    assert not path.exists() and not public_key_path.exists()
+
+
 def test_passphrase_is_asked_for(
     create_bridge, bridge, server, events, answers, tmp_path
 ):

@@ -18,6 +18,7 @@ from kobo_courier.crypto import (
     normalize_public_key,
 )
 from kobo_courier.exceptions import (
+    DecryptionError,
     KeyMismatchError,
     KeyStoreError,
     MissingKeyFileError,
@@ -166,6 +167,33 @@ class KeyStore:
             return []
         return [RegisteredKey(**key) for key in keys]
 
+    def get_files(self, key: RegisteredKey) -> list[Path]:
+        """
+        Return the files that hold the key: the private one, then the public one that
+        may be next to it. There is none if the private key is not there anymore.
+        """
+
+        path = Path(key.path)
+        try:
+            private_key = load_private_key(path.read_bytes())
+        except (OSError, DecryptionError):
+            return []
+        except PassphraseError:
+            # Nobody is asked for it only to know which key it is
+            pass
+        else:
+            if get_public_key_text(private_key.public_key()) != key.public_key:
+                return []
+
+        public_key_path = get_public_key_path(path)
+        try:
+            public_key = public_key_path.read_text(encoding='utf-8')
+        except (OSError, UnicodeDecodeError):
+            return [path]
+        if normalize_public_key(public_key) != key.public_key:
+            return [path]
+        return [path, public_key_path]
+
     def get_passphrase(self, key: RegisteredKey) -> str | None:
         return self._passphrases.get(key.fingerprint) or _get_saved_passphrase(key)
 
@@ -210,20 +238,21 @@ class KeyStore:
                 self._forget_passphrase(key)
         return load_private_key(pem, get_passphrase(key))
 
-    def remove(self, name: str) -> None:
+    def remove(self, name: str, with_files: bool = False) -> None:
         """
-        Forget the key and its passphrase. Its file is left untouched.
+        Forget the key and its passphrase. Its files are left untouched, unless
+        `with_files`. The key is not forgotten if they cannot be deleted.
         """
 
         with CONFIG_LOCK:
             keys = self.get_all()
-            others = [k for k in keys if k.name != name]
-            if len(others) == len(keys):
+            key = next((k for k in keys if k.name == name), None)
+            if key is None:
                 raise KeyStoreError(f'There is no key called {name!r}')
-            for key in keys:
-                if key.name == name:
-                    self._forget_passphrase(key)
-            self._save(others)
+            if with_files:
+                self._delete_files(key)
+            self._forget_passphrase(key)
+            self._save([k for k in keys if k != key])
 
     def set_passphrase(
         self, key: RegisteredKey, passphrase: str, is_saved: bool
@@ -266,6 +295,19 @@ class KeyStore:
                 raise KeyStoreError(f'The key {name!r} is not used by {asset_uid}')
             unlinked_key = replace(key, projects=projects)
             self._save([unlinked_key if k == key else k for k in keys])
+
+    def _delete_files(self, key: RegisteredKey) -> None:
+        paths = self.get_files(key)
+        if not paths:
+            raise MissingKeyFileError(
+                f'The private key {key.name!r} is not at {key.path} anymore'
+            )
+        # The private one comes last: without the other one, the key still works
+        for path in reversed(paths):
+            try:
+                path.unlink()
+            except OSError as e:
+                raise KeyStoreError(f'{path} cannot be deleted: {e.strerror}') from e
 
     def _forget_passphrase(self, key: RegisteredKey) -> None:
         self._passphrases.pop(key.fingerprint, None)

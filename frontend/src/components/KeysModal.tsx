@@ -1,4 +1,18 @@
-import { ActionIcon, Button, Center, Code, Group, Loader, Modal, Stack, Table, Text, Tooltip } from '@mantine/core'
+import {
+  ActionIcon,
+  Alert,
+  Button,
+  Center,
+  Checkbox,
+  Code,
+  Group,
+  Loader,
+  Modal,
+  Stack,
+  Table,
+  Text,
+  Tooltip,
+} from '@mantine/core'
 import { IconPlus, IconTrash } from '@tabler/icons-react'
 import { useCallback, useEffect, useState } from 'react'
 import { type Key, api } from '../api'
@@ -12,6 +26,8 @@ const TITLES: Record<View, string> = { list: 'Private keys', new: 'Create keys',
 export function KeysModal({ onClose }: { onClose: () => void }) {
   const [keys, setKeys] = useState<Key[]>()
   const [view, setView] = useState<View>('list')
+  // The one that the user is asked about
+  const [removedKey, setRemovedKey] = useState<Key>()
 
   const load = useCallback(() => {
     api.getKeys().then(setKeys, notifyError)
@@ -26,6 +42,21 @@ export function KeysModal({ onClose }: { onClose: () => void }) {
     load()
   }
 
+  if (removedKey) {
+    return (
+      <Modal opened onClose={() => setRemovedKey(undefined)} title={`Forget ${removedKey.name}?`} size='lg'>
+        <RemoveKeyForm
+          removedKey={removedKey}
+          onCancel={() => setRemovedKey(undefined)}
+          onRemoved={() => {
+            setRemovedKey(undefined)
+            load()
+          }}
+        />
+      </Modal>
+    )
+  }
+
   return (
     <Modal opened onClose={view === 'list' ? onClose : () => setView('list')} title={TITLES[view]} size='lg'>
       {view === 'new' && <NewKeyForm onCreated={showNewKey} />}
@@ -36,7 +67,7 @@ export function KeysModal({ onClose }: { onClose: () => void }) {
             The application only knows where these keys are. Their files stay where you put them, and are never sent.
           </Text>
           {keys ? (
-            <KeyTable keys={keys} onRemove={(name) => api.removeKey(name).then(load, notifyError)} />
+            <KeyTable keys={keys} onRemove={setRemovedKey} />
           ) : (
             <Center h={120}>
               <Loader />
@@ -56,7 +87,7 @@ export function KeysModal({ onClose }: { onClose: () => void }) {
   )
 }
 
-function KeyTable({ keys, onRemove }: { keys: Key[]; onRemove: (name: string) => void }) {
+function KeyTable({ keys, onRemove }: { keys: Key[]; onRemove: (key: Key) => void }) {
   if (!keys.length) return <Text c='gray.3'>No key yet</Text>
 
   return (
@@ -83,8 +114,8 @@ function KeyTable({ keys, onRemove }: { keys: Key[]; onRemove: (name: string) =>
               ))}
             </Table.Td>
             <Table.Td ta='right'>
-              <Tooltip label='Forget this key. Its file is kept'>
-                <ActionIcon variant='transparent' aria-label={`Forget ${key.name}`} onClick={() => onRemove(key.name)}>
+              <Tooltip label='Forget this key'>
+                <ActionIcon variant='transparent' aria-label={`Forget ${key.name}`} onClick={() => onRemove(key)}>
                   <IconTrash size={18} />
                 </ActionIcon>
               </Tooltip>
@@ -93,5 +124,68 @@ function KeyTable({ keys, onRemove }: { keys: Key[]; onRemove: (name: string) =>
         ))}
       </Table.Tbody>
     </Table>
+  )
+}
+
+interface RemoveKeyFormProps {
+  removedKey: Key
+  onCancel: () => void
+  onRemoved: () => void
+}
+
+function RemoveKeyForm({ removedKey, onCancel, onRemoved }: RemoveKeyFormProps) {
+  const { name, projects, path, files } = removedKey
+  const [withFiles, setWithFiles] = useState(false)
+  const [isRemoving, setIsRemoving] = useState(false)
+
+  async function remove() {
+    setIsRemoving(true)
+    try {
+      await api.removeKey(name, withFiles)
+      notifySuccess(withFiles ? `The key ${name} is deleted` : `The key ${name} is forgotten`)
+      onRemoved()
+    } catch (e) {
+      notifyError(e)
+      setIsRemoving(false)
+    }
+  }
+
+  return (
+    <Stack>
+      <Text>
+        {projects.length
+          ? `Until you add this key again, the application cannot decrypt the data of ${projects.join(', ')}.`
+          : 'No known project uses this key.'}
+      </Text>
+      <Checkbox
+        label='Delete its files too'
+        description={
+          files.length
+            ? files.map((file) => (
+                <Text key={file} span display='block' inherit style={{ overflowWrap: 'anywhere' }}>
+                  {file}
+                </Text>
+              ))
+            : `Not possible: this key is not at ${path} anymore`
+        }
+        checked={withFiles}
+        disabled={!files.length || isRemoving}
+        onChange={(event) => setWithFiles(event.currentTarget.checked)}
+      />
+      {withFiles && (
+        <Alert type='error'>
+          This cannot be undone. Without another copy of the private key, nobody will ever be able to decrypt the data
+          encrypted with it, not even KoboToolbox.
+        </Alert>
+      )}
+      <Group justify='flex-end'>
+        <Button variant='outline' onClick={onCancel} disabled={isRemoving}>
+          Cancel
+        </Button>
+        <Button variant='danger' onClick={remove} loading={isRemoving}>
+          {withFiles ? 'Delete the key' : 'Forget the key'}
+        </Button>
+      </Group>
+    </Stack>
   )
 }
