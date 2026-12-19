@@ -47,8 +47,8 @@ export function CopyModal({
   const [problem, setProblem] = useState<string>()
   // Without a copy on this computer, there is nothing to tell before the download
   const [wasDownloaded] = useState(isDownloaded)
-  // Not known as long as the server did not answer
-  const [hasSupplements, setHasSupplements] = useState<boolean>()
+  // Not known as long as the server did not answer. An encrypted project never has any
+  const [hasSupplements, setHasSupplements] = useState<boolean | undefined>(project.isEncrypted ? false : undefined)
   const hasTarget = !isExisting || Boolean(targetUid)
   const transfer = useTransfer(project.uid, accountName, isExisting ? targetUid : null, {
     canPlan: isRemote && hasTarget && wasDownloaded,
@@ -77,9 +77,7 @@ export function CopyModal({
 
   const copyNames = plan?.copyUids.map((uid) => targets?.find((item) => item.uid === uid)?.name ?? uid) ?? []
   // Nothing to send yet is not a reason: the update may bring some
-  const supplementsRefusal = project.isEncrypted
-    ? 'the project is encrypted'
-    : plan && (plan.isEncrypted || plan.supplementsCount > 0) && plan.supplementsRefusal
+  const supplementsRefusal = plan && (plan.isEncrypted || plan.supplementsCount > 0) && plan.supplementsRefusal
 
   function copy({ isAlertKnown = false, skipsUpdate = false } = {}) {
     if (project.keyAlert && !isAlertKnown) {
