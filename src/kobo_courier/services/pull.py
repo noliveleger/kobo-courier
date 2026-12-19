@@ -128,6 +128,20 @@ class PullReport:
         )
 
 
+def get_advanced_features(client: KpiClient, store: ProjectStore) -> list[dict]:
+    """
+    Return what the transcripts, the translations and the analysis need, if the
+    server has them.
+    """
+
+    try:
+        return client.get_advanced_features(store.asset_uid)
+    except ApiError as e:
+        if e.status_code != 404:
+            raise
+        return []
+
+
 def pull_project(
     client: KpiClient,
     store: ProjectStore,
@@ -154,7 +168,7 @@ def pull_project(
 
     store.initialize()
     store.clear_staging_dirs()
-    advanced_features = _get_advanced_features(client, store)
+    advanced_features = get_advanced_features(client, store)
     new_versions = _pull_form(client, store, asset, advanced_features, threads)
     if get_public_keys(store):
         # Only to fail before anything is downloaded
@@ -234,20 +248,6 @@ def pull_project(
     report.deleted = len(deleted_ids)
 
     return report
-
-
-def _get_advanced_features(client: KpiClient, store: ProjectStore) -> list[dict]:
-    """
-    Return what the transcripts, the translations and the analysis need, if the
-    server has them.
-    """
-
-    try:
-        return client.get_advanced_features(store.asset_uid)
-    except ApiError as e:
-        if e.status_code != 404:
-            raise
-        return []
 
 
 def _get_submissions(

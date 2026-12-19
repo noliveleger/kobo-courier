@@ -220,6 +220,8 @@ export const api = {
   getState: () => call<AppState>('get_state'),
   /** `uid` is the project that is sent, if it is not a file. */
   getTargets: (accountName: string, uid?: string) => call<Target[]>('get_targets', accountName, uid ?? null),
+  /** Quick: it does not read the submissions. */
+  hasSupplements: (uid: string) => call<boolean>('has_supplements', uid),
   openFolder: (uid: string) => call<null>('open_folder', uid),
   prepareEncryption: (source: string) => call<EncryptionPlan>('prepare_encryption', source),
   preparePush: (source: string, accountName: string, targetUid: string | null) =>

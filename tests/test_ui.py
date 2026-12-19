@@ -469,6 +469,20 @@ def test_push_project(bridge, server, destination_server, events):
     assert _get_data(bridge.get_targets('other', None))[0]['refusal']
 
 
+def test_has_supplements(bridge, server):
+    feature = {'question_xpath': 'name', 'action': 'manual_translation', 'params': []}
+    # `None` is for a server that does not know them
+    for features in (None, [], [feature]):
+        server.advanced_features = features
+        assert _get_data(bridge.has_supplements(ASSET_UID)) == bool(features)
+    assert not [r for r in server.requests if '/data/' in r.url.path]
+
+    # What was downloaded can still be sent without its server
+    _get_data(bridge.pull(ASSET_UID))
+    server.failures = [httpx.Response(503)]
+    assert _get_data(bridge.has_supplements(ASSET_UID))
+
+
 def test_error_log(bridge, server, destination_server, tmp_path):
     server.versions['v1'] = {'survey': [{'type': 'text', 'name': 'name'}]}
     for submission_id, version_uid in ((1, 'v1'), (2, 'é'), (3, 'é')):

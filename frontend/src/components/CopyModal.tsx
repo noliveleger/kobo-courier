@@ -47,11 +47,19 @@ export function CopyModal({
   const [problem, setProblem] = useState<string>()
   // Without a copy on this computer, there is nothing to tell before the download
   const [wasDownloaded] = useState(isDownloaded)
+  // Not known as long as the server did not answer
+  const [hasSupplements, setHasSupplements] = useState<boolean>()
   const hasTarget = !isExisting || Boolean(targetUid)
   const transfer = useTransfer(project.uid, accountName, isExisting ? targetUid : null, {
     canPlan: isRemote && hasTarget && wasDownloaded,
   })
   const { plan, options, isSending, setError } = transfer
+
+  useEffect(() => {
+    if (project.isEncrypted) return
+    // If it cannot be known, the user can still ask for them
+    api.hasSupplements(project.uid).then(setHasSupplements, () => setHasSupplements(true))
+  }, [project.isEncrypted, project.uid])
 
   useEffect(() => {
     if (!isRemote) return
@@ -195,17 +203,21 @@ export function CopyModal({
               another one, choose it under “An existing project”.
             </Alert>
           )}
-          <Checkbox
-            label='Copy transcripts, translations and qualitative analysis'
-            description={
-              supplementsRefusal
-                ? `Not possible: ${supplementsRefusal}`
-                : 'It is slower, and the automatic ones become manual'
-            }
-            checked={Boolean(options.canSendSupplements) && !supplementsRefusal}
-            disabled={isSending || Boolean(supplementsRefusal)}
-            onChange={(event) => transfer.setOption('canSendSupplements', event.currentTarget.checked)}
-          />
+          {hasSupplements !== false && (
+            <Checkbox
+              label='Copy transcripts, translations and qualitative analysis'
+              description={
+                supplementsRefusal
+                  ? `Not possible: ${supplementsRefusal}`
+                  : hasSupplements
+                    ? 'It is slower, and the automatic ones become manual'
+                    : 'Checking whether the project has any…'
+              }
+              checked={Boolean(options.canSendSupplements) && !supplementsRefusal}
+              disabled={isSending || !hasSupplements || Boolean(supplementsRefusal)}
+              onChange={(event) => transfer.setOption('canSendSupplements', event.currentTarget.checked)}
+            />
+          )}
           {problem && (
             <Alert type='warning'>
               <Text fw={500} mb='xs'>

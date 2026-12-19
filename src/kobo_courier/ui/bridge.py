@@ -56,7 +56,7 @@ from kobo_courier.services.keys import (
     check_key_change,
     find_key_changes,
 )
-from kobo_courier.services.pull import pull_project
+from kobo_courier.services.pull import get_advanced_features, pull_project
 from kobo_courier.services.push import (
     PushOptions,
     PushReport,
@@ -359,6 +359,24 @@ class Bridge:
             # A project cannot receive its own submissions
             if f'{account.kpi_url}/{project["uid"]}' != sent_url
         ]
+
+    @exposed
+    def has_supplements(self, asset_uid: str) -> bool:
+        """
+        Tell whether a project of the current account can have transcripts,
+        translations or analysis, i.e. whether any was ever turned on. No submission
+        is read, so some may be left out or still empty.
+        """
+
+        account = self._accounts.get()
+        store = self._get_store(account, asset_uid)
+        try:
+            if store.get_project().get('courier_advanced_features'):
+                return True
+        except ProjectNotPulledError:
+            pass
+        with self._get_client(account) as client:
+            return bool(get_advanced_features(client, store))
 
     @exposed
     def open_folder(self, asset_uid: str) -> None:
