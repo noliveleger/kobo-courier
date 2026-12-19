@@ -1,5 +1,6 @@
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -64,7 +65,37 @@ def open_window(storage_dir: Path, page_url: str | None = None) -> None:
         min_size=(960, 560),
         text_select=True,
     )
+    if sys.platform == 'darwin':
+        _leave_dock_on_quit()
     webview.start(debug=bool(page_url), icon=str(ICON_PATH))
+    if sys.platform == 'darwin':
+        _leave_dock()
     # A download may still be running. It would keep the application alive without
     # its window, and the next one carries on from there
     os._exit(0)
+
+
+def _leave_dock(*args: Any) -> None:
+    """
+    Take the application out of the Dock of macOS, which may otherwise keep an empty
+    place for it once it is closed.
+    """
+
+    import AppKit
+
+    AppKit.NSApplication.sharedApplication().setActivationPolicy_(
+        AppKit.NSApplicationActivationPolicyAccessory
+    )
+
+
+def _leave_dock_on_quit() -> None:
+    """
+    Do it for the menu "Quit" too: it ends the process before `webview.start()`
+    returns.
+    """
+
+    import AppKit
+
+    AppKit.NSNotificationCenter.defaultCenter().addObserverForName_object_queue_usingBlock_(
+        AppKit.NSApplicationWillTerminateNotification, None, None, _leave_dock
+    )
