@@ -1,7 +1,6 @@
 import { Alert, Checkbox, Group, Radio, ScrollArea, Select, Stack, Text, TextInput } from '@mantine/core'
 import { useEffect, useState } from 'react'
-import { type Account, type AppState, type CourierError, type Project, type Target, api } from '../api'
-import { notifyError } from '../notify'
+import { type Account, type CourierError, type Project, type Target, api } from '../api'
 import { plural } from '../plural'
 import { useTransfer } from '../useTransfer'
 import { TransferModal } from './TransferModal'
@@ -18,7 +17,6 @@ interface CopyModalProps {
   onKeyAlert: (resume: () => void) => void
   /** The private key is needed, then `resume` goes on. `reason` is why the known one cannot be used, if so. */
   onKeyNeeded: (resume: () => void, reason?: string) => void
-  onStateChange: (state: AppState) => void
   /** Called once the copy on this computer changed. */
   onUpdated: (changes: Partial<Project>) => void
 }
@@ -33,7 +31,6 @@ export function CopyModal({
   onCopyHere,
   onKeyAlert,
   onKeyNeeded,
-  onStateChange,
   onUpdated,
 }: CopyModalProps) {
   const isDownloaded = project.downloadedCount > 0
@@ -53,7 +50,6 @@ export function CopyModal({
   const hasTarget = !isExisting || Boolean(targetUid)
   const transfer = useTransfer(project.uid, accountName, isExisting ? targetUid : null, {
     canPlan: isRemote && hasTarget && wasDownloaded,
-    defaultOptions: { canSendSupplements: currentAccount.sendsSupplements && !project.isEncrypted },
   })
   const { plan, options, isSending, setError } = transfer
 
@@ -81,11 +77,6 @@ export function CopyModal({
     if (project.keyAlert && !isAlertKnown) {
       onKeyAlert(() => copy({ isAlertKnown: true }))
       return
-    }
-    const sendsSupplements = Boolean(options.canSendSupplements)
-    if (!supplementsRefusal && sendsSupplements !== currentAccount.sendsSupplements) {
-      // The next copy starts with the same choice
-      api.setSupplements(currentAccount.name, sendsSupplements).then(onStateChange, notifyError)
     }
     setProblem(undefined)
     transfer.send(name, () => prepare(skipsUpdate)).then(onCopied)

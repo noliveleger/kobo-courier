@@ -116,6 +116,15 @@ def test_accounts(bridge, server):
     }
 
 
+def test_accounts_saved_by_another_version(bridge, tmp_path):
+    path = tmp_path / 'config/accounts.json'
+    (account,) = json.loads(path.read_text(encoding='utf-8'))
+    accounts = [account | {'sends_supplements': True}]
+    path.write_text(json.dumps(accounts), encoding='utf-8')
+    (account,) = _get_data(bridge.get_state())['accounts']
+    assert account['name'] == 'work'
+
+
 def test_threads_of_server(bridge, server):
     state = _get_data(bridge.set_threads(server.url, 32))
     assert [account['threads'] for account in state['accounts']] == [32]
@@ -123,19 +132,6 @@ def test_threads_of_server(bridge, server):
         result = bridge.set_threads(server.url, threads)
         assert 'between 1 and 32' in result['error']['message']
     assert 'error' in bridge.set_threads('https://other.example.org', 2)
-
-
-def test_supplements_of_account(bridge, server):
-    url = server.url
-    _get_data(bridge.add_account('other', url, url, 'secret'))
-    _get_data(bridge.set_supplements('other', True))
-    # Adding it again, e.g. with another token, keeps its settings
-    state = _get_data(bridge.add_account('other', url, url, 'secret'))
-    assert {a['name']: a['sendsSupplements'] for a in state['accounts']} == {
-        'work': False,
-        'other': True,
-    }
-    assert 'error' in bridge.set_supplements('unknown', True)
 
 
 def test_pull_encrypted_project(bridge, server, events, answers, tmp_path):

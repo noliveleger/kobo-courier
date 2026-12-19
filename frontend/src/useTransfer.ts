@@ -7,16 +7,16 @@ export type Transfer = ReturnType<typeof useTransfer>
  * Prepares then sends submissions.
  *
  * `source` is the uid of a downloaded project or the path of a ZIP file, once it is chosen. Without `targetUid`, a project
- * is sent to a new one. `defaultOptions` are the ones to start with. `canPlan` is false as long as there is nothing to tell.
+ * is sent to a new one. `canPlan` is false as long as there is nothing to tell.
  */
 export function useTransfer(
   source: string | undefined,
   accountName: string,
   targetUid: string | null,
-  { canPlan = true, defaultOptions = {} }: { canPlan?: boolean; defaultOptions?: PushOptions } = {},
+  { canPlan = true }: { canPlan?: boolean } = {},
 ) {
   const [plan, setPlan] = useState<PushPlan>()
-  const [options, setOptions] = useState(defaultOptions)
+  const [options, setOptions] = useState<PushOptions>({})
   const [progress, setProgress] = useState<Progress>()
   const [pause, setPause] = useState(0)
   const [isSending, setIsSending] = useState(false)

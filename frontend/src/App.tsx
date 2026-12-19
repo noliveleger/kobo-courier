@@ -119,13 +119,7 @@ export function App() {
       <Box component='main' flex={1} mih={0} p='xl'>
         {/* Another account has other projects, so the list starts again from nothing */}
         <ErrorBoundary key={current.name}>
-          <ProjectList
-            accounts={state.accounts}
-            currentAccount={current}
-            tab={tab}
-            onTabChange={setTab}
-            onStateChange={setState}
-          />
+          <ProjectList accounts={state.accounts} currentAccount={current} tab={tab} onTabChange={setTab} />
         </ErrorBoundary>
       </Box>
       <Text component='footer' size='xs' c='gray.3' px='xl' pb='sm' truncate>

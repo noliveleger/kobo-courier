@@ -17,15 +17,7 @@ import {
 } from '@mantine/core'
 import { IconKey, IconLock, IconPlus, IconRefresh, IconSearch, IconSend } from '@tabler/icons-react'
 import { useCallback, useEffect, useState } from 'react'
-import {
-  type Account,
-  type AppState,
-  CourierError,
-  type Project,
-  type Progress as PullProgress,
-  api,
-  listen,
-} from '../api'
+import { type Account, CourierError, type Project, type Progress as PullProgress, api, listen } from '../api'
 import { notifyError, notifyKeyAlert, notifySuccess } from '../notify'
 import { plural } from '../plural'
 import { CopyModal } from './CopyModal'
@@ -43,10 +35,9 @@ interface ProjectListProps {
   currentAccount: Account
   tab: ProjectTab
   onTabChange: (tab: ProjectTab) => void
-  onStateChange: (state: AppState) => void
 }
 
-export function ProjectList({ accounts, currentAccount, tab, onTabChange, onStateChange }: ProjectListProps) {
+export function ProjectList({ accounts, currentAccount, tab, onTabChange }: ProjectListProps) {
   const [projects, setProjects] = useState<Project[]>()
   const [error, setError] = useState<string>()
   const [search, setSearch] = useState('')
@@ -298,7 +289,6 @@ export function ProjectList({ accounts, currentAccount, tab, onTabChange, onStat
           project={copiedProject}
           onClose={() => setCopiedUid(undefined)}
           onCopied={refresh}
-          onStateChange={onStateChange}
           onCopyHere={() => {
             setCopiedUid(undefined)
             askThenPull(copiedProject)

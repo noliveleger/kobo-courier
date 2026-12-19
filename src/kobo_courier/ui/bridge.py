@@ -684,16 +684,6 @@ class Bridge:
         return target
 
     @exposed
-    def set_supplements(self, name: str, is_enabled: bool) -> dict:
-        """
-        Choose whether `push()` is asked by default to send the transcripts, the
-        translations and the analysis of the projects of an account.
-        """
-
-        self._accounts.set_supplements(name, bool(is_enabled))
-        return self._get_state()
-
-    @exposed
     def set_threads(self, kpi_url: str, threads: int) -> dict:
         """
         Change how many requests a server gets at the same time.
@@ -905,7 +895,6 @@ class Bridge:
                     'kpiUrl': account.kpi_url,
                     'isCurrent': account.is_current,
                     'threads': self._servers.get_threads(account.kpi_url),
-                    'sendsSupplements': account.sends_supplements,
                 }
                 for account in self._accounts.get_all()
             ],

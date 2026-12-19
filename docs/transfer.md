@@ -60,9 +60,7 @@ project to this computer.
   account needs the right to validate the submissions of the other project, and to see
   them.
 - **Transcripts, translations and qualitative analysis** are left out, unless you add
-  `--supplements`: it makes the transfer slower. To always upload them, change the
-  setting of your account with `kobo-courier accounts set my-account --supplements`.
-  The window asks before each copy, and remembers your choice in the same setting.
+  `--supplements`: it makes the transfer slower. The window asks before each copy.
   - They all become **manual** in the other project, because KoboToolbox does not accept
     automatic ones from outside. Nothing tells anymore that a transcript was automatic,
     or that a response was generated with AI.

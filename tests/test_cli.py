@@ -260,11 +260,7 @@ def test_upload_to_another_account(server, monkeypatch, tmp_path):
     arguments += ['--target-asset-uid', COPY_UID, '--yes']
     assert 'use `--supplements`' in _invoke(*arguments)
     assert destination_server.supplements == {}
-    # It is the setting of the account that sends, not of the one that receives
-    _invoke('accounts', 'set', 'second', '--supplements')
-    assert 'use `--supplements`' in _invoke(*arguments)
-    _invoke('accounts', 'set', 'first', '--supplements')
-    assert 'use `--supplements`' in _invoke(*arguments, '--no-supplements')
+    arguments.append('--supplements')
     assert 'Added to 1 submissions: 1 translations' in _invoke(*arguments)
     assert not [*tmp_path.glob('storage/*/*/reports/*.csv')]
 

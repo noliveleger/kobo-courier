@@ -2,7 +2,6 @@ import sys
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import replace
 from pathlib import Path
 from typing import Annotated
 
@@ -488,7 +487,6 @@ def list_accounts():
         'Username',
         'KPI',
         'KoboCAT',
-        'Transcripts and analysis',
         show_lines=True,
     )
     for account in accounts:
@@ -499,7 +497,6 @@ def list_accounts():
             account.username,
             account.kpi_url,
             account.kc_url,
-            'Downloaded, uploaded' if account.sends_supplements else 'Downloaded',
         )
     console.print(table)
 
@@ -704,15 +701,13 @@ def upload(
         ),
     ] = False,
     can_send_supplements: Annotated[
-        bool | None,
+        bool,
         typer.Option(
-            '--supplements/--no-supplements',
+            '--supplements',
             help='Also upload the transcripts, the translations and the qualitative '
-            'analysis, which is slower. They all become manual. Without it, the '
-            'setting of the account decides, see `kobo-courier accounts set`.',
-            show_default=False,
+            'analysis, which is slower. They all become manual.',
         ),
-    ] = None,
+    ] = False,
     is_updated: Annotated[
         bool,
         typer.Option(
@@ -752,7 +747,7 @@ def upload(
     options = PushOptions(
         can_send_decrypted=can_send_decrypted,
         can_send_drafts=can_send_drafts,
-        can_send_supplements=bool(can_send_supplements),
+        can_send_supplements=can_send_supplements,
     )
 
     if is_export(source):
@@ -773,10 +768,6 @@ def upload(
         if to_account
         else selected_account
     )
-    if can_send_supplements is None:
-        options = replace(
-            options, can_send_supplements=selected_account.sends_supplements
-        )
     store = _get_store(source, selected_account, storage)
     if is_updated:
         _update_before_upload(store, selected_account, threads)
@@ -817,35 +808,6 @@ def set_server(
         )
     ServerStore(get_config_dir()).set_threads(kpi_url, threads)
     console.print(f'{kpi_url}: {threads} simultaneous HTTP connections at most')
-
-
-@accounts_app.command('set')
-def set_account(
-    name: Annotated[str, typer.Argument(help='See `kobo-courier accounts list`.')],
-    sends_supplements: Annotated[
-        bool,
-        typer.Option(
-            '--supplements/--no-supplements',
-            help='Whether `upload` includes the transcripts, the translations and the '
-            'qualitative analysis of its projects. It is slower.',
-            show_default=False,
-        ),
-    ],
-):
-    """
-    Change the settings of an account.
-
-    \b
-    Examples:
-    [cyan]kobo-courier accounts set work --supplements[/cyan]
-    """
-
-    AccountStore(get_config_dir()).set_supplements(name, sends_supplements)
-    console.print(
-        f'{name}: transcripts, translations and analysis are downloaded'
-        f'{", and uploaded too" if sends_supplements else ", but not uploaded"}',
-        soft_wrap=True,
-    )
 
 
 @accounts_app.command('current')
@@ -1250,7 +1212,7 @@ def _print_push_hints(report: PushReport) -> None:
     if report.supplements.is_disabled:
         console.print(
             'To upload the transcripts, the translations and the analysis, use '
-            '`--supplements`. `kobo-courier accounts set` makes it the default',
+            '`--supplements`',
             soft_wrap=True,
         )
 

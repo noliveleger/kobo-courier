@@ -7,8 +7,6 @@ export interface Account {
   isCurrent: boolean
   /** How many submissions its server transfers at once. */
   threads: number
-  /** Whether its projects were last copied with their transcripts, translations and analysis. */
-  sendsSupplements: boolean
 }
 
 export interface AppState {
@@ -232,7 +230,6 @@ export const api = {
   removeKey: (name: string) => call<null>('remove_key', name),
   /** Return where the user saved it, if they did. */
   saveErrorLog: (path: string) => call<string | null>('save_error_log', path),
-  setSupplements: (name: string, isEnabled: boolean) => call<AppState>('set_supplements', name, isEnabled),
   setThreads: (kpiUrl: string, threads: number) => call<AppState>('set_threads', kpiUrl, threads),
   /** Forget that a project uses the registered keys, once its form has another key. */
   unlinkKeys: (uid: string) => call<null>('unlink_keys', uid),

@@ -1,7 +1,7 @@
 import json
 import os
 import re
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -21,9 +21,6 @@ class Account:
     username: str
     # The one that is used when no other is chosen
     is_current: bool = False
-    # Whether its projects are sent with their transcripts, their translations and
-    # their analysis, unless told otherwise
-    sends_supplements: bool = False
 
     def __str__(self) -> str:
         return f'{self.name} ({self.username}, {urlsplit(self.kpi_url).netloc})'
@@ -58,9 +55,7 @@ class AccountStore:
             # Adding it again only replaces its token and its addresses
             previous = accounts.get(account.name, account)
             accounts[account.name] = replace(
-                account,
-                is_current=previous.is_current or not accounts,
-                sends_supplements=previous.sends_supplements,
+                account, is_current=previous.is_current or not accounts
             )
             self._save(list(accounts.values()))
         return accounts[account.name]
@@ -92,7 +87,12 @@ class AccountStore:
             accounts = json.loads(self._path.read_text(encoding='utf-8'))
         except FileNotFoundError:
             return []
-        return [Account(**account) for account in accounts]
+        # Another version of the application may have saved more
+        names = {field.name for field in fields(Account)}
+        return [
+            Account(**{name: account[name] for name in account.keys() & names})
+            for account in accounts
+        ]
 
     def get_token(self, account: Account) -> str:
         variables = [_get_token_variable(account)]
@@ -121,22 +121,6 @@ class AccountStore:
             self._tokens.pop(account.name, None)
             _delete_saved_token(account)
             self._save([a for a in self.get_all() if a.name != name])
-
-    def set_supplements(self, name: str, is_enabled: bool) -> Account:
-        """
-        Choose whether the projects of an account are sent with their transcripts,
-        their translations and their analysis, and return the account.
-        """
-
-        with CONFIG_LOCK:
-            self.get(name)
-            self._save(
-                [
-                    replace(a, sends_supplements=is_enabled) if a.name == name else a
-                    for a in self.get_all()
-                ]
-            )
-            return self.get(name)
 
     def set_token(self, account: Account, token: str, is_saved: bool) -> None:
         """
