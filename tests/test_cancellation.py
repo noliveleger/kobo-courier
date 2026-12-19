@@ -81,7 +81,7 @@ def transports(server, destination_server):
 
 def test_pull(bridge, server, transports, tmp_path):
     _cancel_after(bridge, transports[server.url], 'attachments', 2)
-    result = _get_data(bridge.pull(ASSET_UID, False))
+    result = _get_data(bridge.pull(ASSET_UID))
     assert (result['isCancelled'], result['isComplete']) == (True, False)
     assert result['downloadedCount'] == 1
     (directory,) = tmp_path.glob('storage/*/*')
@@ -89,14 +89,14 @@ def test_pull(bridge, server, transports, tmp_path):
     assert not (directory / '.courier/staging').exists()
 
     # The next one carries on
-    result = _get_data(bridge.pull(ASSET_UID, False))
+    result = _get_data(bridge.pull(ASSET_UID))
     assert (result['isCancelled'], result['downloadedCount']) == (False, 4)
     assert server.count_requests('/attachments/') == 5
 
 
 def test_pull_before_project_is_known(bridge, server, transports):
     _cancel_after(bridge, transports[server.url], f'GET /api/v2/assets/{ASSET_UID}/$')
-    result = _get_data(bridge.pull(ASSET_UID, False))
+    result = _get_data(bridge.pull(ASSET_UID))
     assert (result['isCancelled'], result['downloadedCount']) == (True, 0)
     # Nothing is running anymore
     assert _get_data(bridge.cancel(ASSET_UID, None)) is None
@@ -122,7 +122,7 @@ def test_decrypt(server, tmp_path):
 
 
 def test_push(bridge, server, destination_server, transports):
-    _get_data(bridge.pull(ASSET_UID, False))
+    _get_data(bridge.pull(ASSET_UID))
     _cancel_after(bridge, transports[destination_server.url], 'POST /submission', 2)
     result = _get_data(bridge.push(ASSET_UID, 'other', None, 'Copy', {}))
     assert (result['isCancelled'], result['isComplete']) == (True, False)
@@ -147,7 +147,7 @@ def test_submission_keeps_all_its_files(bridge, server, destination_server, tran
     files = {name: name.encode() * (MAX_CONTENT_LENGTH // 8) for name in FILENAMES}
     for submission_id in (1, 2):
         _add_submission(server, submission_id, files)
-    _get_data(bridge.pull(ASSET_UID, False))
+    _get_data(bridge.pull(ASSET_UID))
     _cancel_after(bridge, transports[destination_server.url], 'POST /submission')
     result = _get_data(bridge.push(ASSET_UID, 'other', None, 'Copy', {}))
     assert result['isCancelled']
@@ -168,7 +168,7 @@ def test_submission_keeps_all_its_files(bridge, server, destination_server, tran
 def test_copy_can_be_updated(
     bridge, server, destination_server, transports, pattern, versions_count
 ):
-    _get_data(bridge.pull(ASSET_UID, False))
+    _get_data(bridge.pull(ASSET_UID))
     _cancel_after(bridge, transports[destination_server.url], pattern)
     result = _get_data(bridge.push(ASSET_UID, 'other', None, 'Copy', {}))
     assert (result['isCancelled'], result['targetUid']) == (True, COPY_UID)
