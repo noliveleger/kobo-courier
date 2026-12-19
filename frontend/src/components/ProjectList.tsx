@@ -16,7 +16,7 @@ import {
   Tooltip,
 } from '@mantine/core'
 import { useDidUpdate } from '@mantine/hooks'
-import { IconHelpCircle, IconLock, IconPlus, IconRefresh, IconSearch, IconSend } from '@tabler/icons-react'
+import { IconLock, IconPlus, IconRefresh, IconSearch, IconSend } from '@tabler/icons-react'
 import { useCallback, useEffect, useState } from 'react'
 import { type Account, CourierError, type Project, type Progress as PullProgress, api, listen } from '../api'
 import { notifyError, notifyKeyAlert, notifySuccess } from '../notify'
@@ -37,12 +37,6 @@ interface ProjectListProps {
   keysRevision: number
   tab: ProjectTab
   onTabChange: (tab: ProjectTab) => void
-}
-
-const DESCRIPTIONS: Record<ProjectTab, string> = {
-  encryption:
-    'The projects whose data is encrypted. Their submissions are decrypted on this computer, once they are downloaded',
-  transfer: 'Download the submissions of a project, then upload them to another project, account or server',
 }
 
 export function ProjectList({ accounts, currentAccount, keysRevision, tab, onTabChange }: ProjectListProps) {
@@ -199,20 +193,12 @@ export function ProjectList({ accounts, currentAccount, keysRevision, tab, onTab
     <Stack h='100%' gap='md'>
       <Tabs value={tab} onChange={(value) => onTabChange(value as ProjectTab)}>
         <Tabs.List>
-          <Tooltip label={DESCRIPTIONS.encryption} multiline w={320}>
-            <Tabs.Tab
-              value='encryption'
-              leftSection={<IconLock size={16} />}
-              rightSection={<IconHelpCircle size={16} />}
-            >
-              Encryption
-            </Tabs.Tab>
-          </Tooltip>
-          <Tooltip label={DESCRIPTIONS.transfer} multiline w={320}>
-            <Tabs.Tab value='transfer' leftSection={<IconSend size={16} />} rightSection={<IconHelpCircle size={16} />}>
-              Transfer
-            </Tabs.Tab>
-          </Tooltip>
+          <Tabs.Tab value='encryption' leftSection={<IconLock size={16} />}>
+            Encryption
+          </Tabs.Tab>
+          <Tabs.Tab value='transfer' leftSection={<IconSend size={16} />}>
+            Transfer
+          </Tabs.Tab>
         </Tabs.List>
       </Tabs>
       {tab === 'encryption' && !encryptedProjects.length ? (
@@ -241,8 +227,21 @@ export function ProjectList({ accounts, currentAccount, keysRevision, tab, onTab
               )}
             </Group>
           </Group>
-          <ScrollArea flex={1} bg='gray.9' style={{ borderRadius: 'var(--mantine-radius-md)' }}>
-            <Table stickyHeader verticalSpacing='sm' horizontalSpacing='md' withRowBorders>
+          {/* The lines go from one edge to the other, without a margin for the scrollbar */}
+          <ScrollArea
+            flex={1}
+            bg='gray.9'
+            offsetScrollbars={false}
+            style={{ borderRadius: 'var(--mantine-radius-md)' }}
+          >
+            <Table
+              stickyHeader
+              verticalSpacing='sm'
+              horizontalSpacing='md'
+              withRowBorders
+              withTableBorder={false}
+              style={{ borderBottom: '1px solid var(--table-border-color)' }}
+            >
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>Project</Table.Th>

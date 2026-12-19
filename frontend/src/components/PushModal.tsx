@@ -69,7 +69,7 @@ export function PushModal({ accounts, currentAccount, project, onClose, onPushed
         onChange={(value) => setHasOtherTarget(value === 'other')}
       >
         <Stack gap='xs' mt='xs'>
-          <Radio value='new' label='A new project, with the same form' disabled={isSending} />
+          <Radio value='new' label='A new project' disabled={isSending} />
           <Radio value='other' label='Another project' disabled={isSending} />
         </Stack>
       </Radio.Group>
