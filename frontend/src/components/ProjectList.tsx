@@ -184,7 +184,11 @@ export function ProjectList({ accounts, currentAccount, tab, onTabChange }: Proj
     (project) => project.isEncrypted || project.keyAlert || project.stillEncryptedCount > 0,
   )
   const copiedProject = projects.find((project) => project.uid === copiedUid)
-  const tabProjects = tab === 'encryption' ? encryptedProjects : projects
+  const tabProjects =
+    tab === 'encryption'
+      ? encryptedProjects
+      : // A draft never had submissions, and cannot receive any
+        projects.filter((project) => project.status !== 'draft')
   const words = search.toLowerCase().split(/\s+/)
   const shownProjects = tabProjects
     .filter((project) =>
