@@ -1,0 +1,109 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "kobo-courier"
+version = "0.1.0"
+description = "Encrypt KoboToolbox projects and decrypt their submissions"
+readme = "README.md"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = [
+    # `hazmat.decrepit.ciphers.modes.CFB`
+    "cryptography>=47",
+    "httpx>=0.28",
+    "keyring>=25",
+    "lxml>=5",
+    "openpyxl>=3.1",
+    "platformdirs>=4",
+    "typer>=0.15",
+    "xlrd>=2",
+]
+
+[project.optional-dependencies]
+ui = [
+    "pywebview>=6",
+]
+dev = [
+    "black",
+    "darker[isort]",
+    "flake8",
+    "flake8-quotes",
+    "isort",
+    "pytest>=9",
+    "respx",
+    "ruff",
+]
+
+[project.scripts]
+kobo-courier = "kobo_courier.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/kobo_courier"]
+# The page is compiled, so git ignores it
+artifacts = ["src/kobo_courier/ui/dist"]
+
+# The sections below come from KPI. Keep them in sync with its `pyproject.toml`
+
+# Formatters are optional, this configuration attempts to make as many
+# tools "just work" in a way compatible with kobo code standards
+[tool.black]
+# Do not enable `verbose = true` unless Black changes their behavior to respect
+# `--quiet` on the command line properly
+# verbose = true
+line-length = 88
+skip-string-normalization = true
+
+[tool.darker]
+src = [
+    "src",
+    "tests",
+]
+isort = true
+
+[tool.isort]
+profile = "black"
+line_length = 88 # same as black
+known_first_party = "kobo_courier"
+no_lines_before = ["LOCALFOLDER"]
+
+[tool.ruff]
+line-length = 88
+[tool.ruff.format]
+quote-style = "single"  # Preserve is coming soon to ruff
+[tool.ruff.lint]
+extend-select = [
+    "I", # Enable ruff isort
+    "Q", # Flake quotes
+    "E", # pycodestyle, some needs `--preview` to be enable
+    "N", # PEP-8 naming convention
+    "UP026", # deprecated mock
+    "UP034", # extraneous-parentheses
+    "UP039", # Unnecessary parentheses after class definition
+    "W1", # Indentation warning
+    "W292", # no newline at end of file
+    "T20", # (p)print found
+]
+[tool.ruff.lint.flake8-quotes]
+inline-quotes = "single" # To prefer single quotes over double quote
+multiline-quotes = "double"
+docstring-quotes = "double"
+[tool.ruff.lint.isort]
+known-first-party = ["kobo_courier"]
+
+[tool.flake8]
+inline-quotes = "single"
+multiline-quotes = "double"
+docstring-quotes = "double"
+max-line-length = 88
+extend-ignore = ["E203", "F821"]
+
+[tool.pytest.ini_options]
+testpaths = [
+    'tests',
+]
+# Tell where each thread is when a test is blocked
+faulthandler_exit_on_timeout = true
+faulthandler_timeout = 60

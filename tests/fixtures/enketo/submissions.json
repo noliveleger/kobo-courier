@@ -1,0 +1,72 @@
+[
+  {
+    "name": "current",
+    "envelope": "<data xmlns=\"http://opendatakit.org/submissions\" encrypted=\"yes\" id=\"aFormUid\" version=\"vVersionUid\"><base64EncryptedKey>RBqYz/it642bY5feDA5iuWUt5SyKmNffTTpPuupR4K8kEzGkKAkkNdOu+SFTLNOIDoCU6a8Ad0shNJHTC/hBW9eFo27KK7kUij3jHe/qVC0Bba8wwSiuhQ78S3PDSgKPD9GobUcXTtPYM6n55UrC3BnThufBUMRhSkrr+0jcsuqPQL0bXBKuSNeMQi1VZ50a/lqVIJthsyavrXaQDIhikDLk7ZeTd9NJqq3itZ0G60XDrABAi/+THzU3UWo5lvp+1TC0BO1TIAAFqT/SYe1wBqY6mpk7GloSTVI7X6HAnaHd0NobAFKGTaxsPtjqP4aq11802p5NM2gT8omMTlpenQ==</base64EncryptedKey><meta xmlns=\"http://openrosa.org/xforms\"><instanceID>uuid:5f0c9d1e-3b1c-4a52-9c11-0f6a4b7d2e10</instanceID></meta><media><file type=\"file\">photo-1.jpg.enc</file></media><media><file type=\"file\">photo-2.jpg.enc</file></media><encryptedXmlFile type=\"file\">submission.xml.enc</encryptedXmlFile><base64EncryptedElementSignature>iNeXQH9UcowDK8454Uq30pTgpIem/Jo/nAli4aj3LNbunmf+MXv9u8eGVHSEbLWn/ckOJU0QOyRVt1W8j9hM3tCMf6SOi64n+AqHLla0fa857datL6WxSuvs2wI1tIGKfEIZv7n/FF0m8xlLMiD6Cul/Q/Z8WagXDLGt2fXNZRykeOL7jVLIeah0ndN2YGTMa5u+Q5wuBiErLA5/QD01AFdsGyFqT1Pv/XIM4qyB3DsJrWcrWBGwAyBDSo+qcgQfcfneXNID/B5owbaS1tAPcY81nSsYNkJz1nhe3fxWFValuoyv0aD/C3FAnjooYsB+3TUemJ3lvGdVcxaLe6idqA==</base64EncryptedElementSignature></data>",
+    "encryptedFiles": {
+      "photo-1.jpg.enc": "kFnU4wZ/P2qvqw3JUzYl3AIdV9R7/YluqLZ3Kq4wn+0CK8+nvDlNT31bcWCJJlnwUzGVAjTk12JWdXPu6/Q56Q6OECs63qyFpKWdI2eBrEBeqZeq9KshGRQk/UH/3DCrmJ9/jQDH1Mpf0Q1HHFPMHg==",
+      "photo-2.jpg.enc": "T401So6Jxx7IK+kEGK04CA8+TfkKnVZX00w/+2DWNmjZqxFK/MAKzoHz6WO8T+SvpvJMmKUaUmm+wNKBFHFdpoP6Cs26lYs65F7NjTkzYJ1s3XK1Gha0VRInc1s7qVGHsc/K9Ni5Q1WuczT1u3IYFg==",
+      "submission.xml.enc": "u3aLRR26eDioeZi69zsa7z3N5RMqsCMoLFUp77MF38DlT/K6TPATa/g90bjqb438CpNhmkkr3szV2bImzpjVnhefnDroVb6rPFAvgu82JwxBTA1fT7EGGNP5Adhbcj6d"
+    },
+    "files": {
+      "photo-1.jpg": "AAcOFRwjKjE4P0ZNVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutQ==",
+      "photo-2.jpg": "AAsWISw3Qk1YY255hI+apbC7xtHc5/L9CBMeKTQ/SlVga3aBjJeirbjDztnk7/oFEBsmMTxHUl1oc36JlJ+qtcDL1uHs9wINGCMuOURPWmVwe4aRnKeyvcjT3un0/woVICs2QQ=="
+    },
+    "xml": "<aFormUid id=\"aFormUid\"><name>Zoé, été, Ωμέγα, 日本語 and 👍</name></aFormUid>"
+  },
+  {
+    "name": "overflow in the second photo",
+    "envelope": "<data xmlns=\"http://opendatakit.org/submissions\" encrypted=\"yes\" id=\"aFormUid\" version=\"vVersionUid\"><base64EncryptedKey>lp1QNjMKnHw6jn9VFFJyGET+NVyfHdhete6LDIezpEvXiEvlo+8O3c3332xrqwdWllxEfW05HQrwaT6qub8PquIl52FtYL7EK1GgIAQHJcRdDZGpNUab46hT1+nGEIu6KD3GNa2/+TsvbkDEiM/AlJAteXhswmjmDwblph4JEp5Awpj0w3Z2AIYaAHm8XiOzS2lczNzrLrJI3/lg5BJuPiMuFZhW2Je/Nyhd43vL2aphQ3heHE/h/Yv1B1JW2q804afWCevSi5jQULI6NpPBiN3Jei1KjcgkkOzpj818B8344hee86XQ0FHG4e75CF1/M4deedCCBMc14fnQ7jjovw==</base64EncryptedKey><meta xmlns=\"http://openrosa.org/xforms\"><instanceID>uuid:5f0c9d1e-3b1c-4a52-9c11-0f6a4b7d2e10</instanceID></meta><media><file type=\"file\">photo-1.jpg.enc</file></media><media><file type=\"file\">photo-2.jpg.enc</file></media><encryptedXmlFile type=\"file\">submission.xml.enc</encryptedXmlFile><base64EncryptedElementSignature>v43xW43/8exU0g6wleMEBmPH2W146tNRn+kpzTXgAHT2Ex4aLiZADLLBxpP4C6lAKDmdVSURcfrLslRLluO66fvI5SUn97kAtfoVMc9g2gdi8GyvW04kHc+V6wfmNUGV/fxpun2X0akZpRppPxzUamkx3N60xpG0SDgzAUXw4xFFFtsQP59K4zJacAo8Oxt7KXmJzd9daOQPopK3PfdwyOFIODpraG65kg7qJdLrKEH2uytBCFt/r6YiDllTP8cZIYACxjmYtlO5jtaT1xSdBt0yfL3IBSWrKBnwjhnSxN4Xj3kxLUJ+Rz2avuhpEIKs8EN7VCqmFsXgJ299GSrpuQ==</base64EncryptedElementSignature></data>",
+    "encryptedFiles": {
+      "photo-1.jpg.enc": "pdv+JWXf2NyldzA7IJDbjxNDl673Ut6UnqEnwJgrZr+Qb+AB6NjNjSR+Db3rqzA/HPZfTp6Ixlrqt48XK4GF36S2EfCJ14WLTYZOFJgQYObpL3w+4yiIY0P1cpsiNpTqq1MG7f0ekrRrU40Yo7udaw==",
+      "photo-2.jpg.enc": "p2oexP/S1ODfKbhV0kuNoA6S05+xhHmfftrEtCIGjcRe5XJaSMWsDJJADL9HDeiXyUm+74bikCasAsZgpRHHGkS3YZ7JcBtVwmuOloicKRS02FOJZH7Rgx+C3U6TYzgDJNdLEQCYwAYUy94OxPQ18A==",
+      "submission.xml.enc": "Uhhe6fDMKcKQYo7VuV9eFdHP8zQhtBq0+u4hJh2dFY+3Ob9ZrnDHlRkYzv2pOYLUWCVXX3/UnbwcHBnfSu17/Q=="
+    },
+    "files": {
+      "photo-1.jpg": "AAcOFRwjKjE4P0ZNVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutQ==",
+      "photo-2.jpg": "AAsWISw3Qk1YY255hI+apbC7xtHc5/L9CBMeKTQ/SlVga3aBjJeirbjDztnk7/oFEBsmMTxHUl1oc36JlJ+qtcDL1uHs9wINGCMuOURPWmVwe4aRnKeyvcjT3un0/woVICs2QQ=="
+    },
+    "xml": "<aFormUid id=\"aFormUid\"><name>Ada</name></aFormUid>"
+  },
+  {
+    "name": "overflow in the data",
+    "envelope": "<data xmlns=\"http://opendatakit.org/submissions\" encrypted=\"yes\" id=\"aFormUid\" version=\"vVersionUid\"><base64EncryptedKey>pEkelHIub0q95WBUCFh6Q2vrdY4ti0detWb48Nvxp4OWpGS72mx6+Dh8Ug7Mzlyk+wwPWzl3QJdhEGiiACJi+OrBU6nGYUnAv6q0gPC6iHgcoR0sO4ciBaCVRPTiDJLREonAPBTxbJOqjYzZhjGkPNXGzuoCeH1OgzGud64Za7kXgp3paPfvSvvVGRW8O22Yl6egnQRZpPVg934rbHfVCZDBh2YZw4ch4v6KFuZ016DwYZFmiie9IKRtveA1MG3d/sZ9tVobHfL0G4BN699PmXNdjoocB794TyL1p9IY4I2CWeddliuyJlLtlB8/obEYxmTDTNl+rU3gwkUOgB20iA==</base64EncryptedKey><meta xmlns=\"http://openrosa.org/xforms\"><instanceID>uuid:5f0c9d1e-3b1c-4a52-9c11-0f6a4b7d2e10</instanceID></meta><media><file type=\"file\">photo-1.jpg.enc</file></media><media><file type=\"file\">photo-2.jpg.enc</file></media><encryptedXmlFile type=\"file\">submission.xml.enc</encryptedXmlFile><base64EncryptedElementSignature>uaWnE3ZfJun9jTCuazIKR7BDTXV2RDwI38LP3Gg9X/HnTQbuimBMa2v+quWUJQg/jtYmRFRMc4R1lwnEz9rHCGA37JZRKaTLOHltxo6CoGUaLgrqy/aeDQ9rtYctMn078FIYcisdsHdVdWaGMlNZ7K/IvrKlDcYKwk1hp5DKkFXAB8YBe3END8PPeY0l1oc/MnUi222AkPrRLbZ2on3wnRsb+AyBMsz84trwN8t+lgtM/CHEprenj70w1w3E7OJhwFkvPxUIEFAGxRoVbVkE+4TDOJz109jzYd++jtHT4RiRibndxJ8oQfbCaF45iiEDO/nnuXDFXNckAog5sdIu1A==</base64EncryptedElementSignature></data>",
+    "encryptedFiles": {
+      "photo-1.jpg.enc": "lEj/No+YLNokN+YGldQU30bRSz0c6mMuuN54LNA3Kbr7RHMmBU/ebQ/2GMNGP+BHDjwMK86EEYQcPvW2A7X5fwp8pRXF9LksZ6GCSuWCH563ywJUk63YozXzoS0hkSF+H8f2x8zDAPMl/eulZxnfbw==",
+      "photo-2.jpg.enc": "MtW9TWTkmItGcBCsCFQx2tskq+GrFEKciqzoouKq46DgJgvdvyxaXuMmwFdgyNXcShjrWAAI/hxM2Oy/QknCiKtO54NmalQb6fI5mcbZGq0jbFoID/tnQIph/lzY01KUbMbbPgEWvu/xKN2NOeiF0g==",
+      "submission.xml.enc": "/M8+HBAPaHpJ9rwz/qFDu9b4ZW+2pXtG7Szc+VnfssaF9qwJguQcPvmv6UMtDqAILbPM4Q9PbX7EAAqD3EVJSQ=="
+    },
+    "files": {
+      "photo-1.jpg": "AAcOFRwjKjE4P0ZNVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutQ==",
+      "photo-2.jpg": "AAsWISw3Qk1YY255hI+apbC7xtHc5/L9CBMeKTQ/SlVga3aBjJeirbjDztnk7/oFEBsmMTxHUl1oc36JlJ+qtcDL1uHs9wINGCMuOURPWmVwe4aRnKeyvcjT3un0/woVICs2QQ=="
+    },
+    "xml": "<aFormUid id=\"aFormUid\"><name>Ada</name></aFormUid>"
+  },
+  {
+    "name": "signature without UTF-8",
+    "envelope": "<data xmlns=\"http://opendatakit.org/submissions\" encrypted=\"yes\" id=\"aFormUid\" version=\"vVersionUid\"><base64EncryptedKey>ksUK0zK+iNmAccdLAdi6AFkzNXjbxza56qvQn0SOmR2NUQ8kIwwSTh3zFXs9yOOkLQoyZbGiwWxxbuHdvTz2Jf2Cg/YnSrOv7f3dfe8QXRg2ToPFq9gv6s7gGvtkkKepgZ0Akm3JI53527+bWtdikNJYESsqcWj0bZ9YC8pugB0MakI9AfpTy2uvv6xK8SMTfsPAtOtxlNVWslhV8OvyNzfibCKyeq/ThDUb2GGQ1AhRsUTHr3pAZHpYwM+fdYYb/TYuPx+Z07ZkPcIACEiQZflPRpdZ+uQh/UbN7SDbsd4TdwzYcRzfAi+F4HT24ugwpeSPJLUoyJxdwStW+S302Q==</base64EncryptedKey><meta xmlns=\"http://openrosa.org/xforms\"><instanceID>uuid:5f0c9d1e-3b1c-4a52-9c11-0f6a4b7d2e10</instanceID></meta><media><file type=\"file\">photo-1.jpg.enc</file></media><media><file type=\"file\">photo-2.jpg.enc</file></media><encryptedXmlFile type=\"file\">submission.xml.enc</encryptedXmlFile><base64EncryptedElementSignature>hBhf4zomQClJNDAH37I4LE53et3kNoR/1Lzy2SMJsKBmYJO+eC5PnUVNyWA36160GNjQIbWqTXsN7OGiYH5rdaK9/2MoLbnXwRZHLE0aH6v+zF81GDU1OrXPvleOIj5p9HH2kP99YvVIgypyDrL0izgzKnKZ08Lz5GNObCBuOWMrELP6tpXcFht1aa2YC/u2Bi9PteAj9la/q8Y7Nl484zpahKaO1QeOipS3nReW7hwyHkqxg2c5dxIBInkKZycGfwZFdUVhL8sb9dnG+9qfUrg+FJJL+v6YuwrwXwZO+VE1VSLIkmHP5l7XNS1hfm5fl7xBAtksIbrHfrN2R3VePQ==</base64EncryptedElementSignature></data>",
+    "encryptedFiles": {
+      "photo-1.jpg.enc": "bgepIkfVPIaVg7kDszz/wjyOH675VP3JIrEieYfWrWKgtyHitP87LxlrJ0XBOjpAQpl/Ha4/D6qGceEnqr7egNjENcskJ8rhUit0S6aChKYuSXw69wfM5a0IcfSSxKdMjTfQsNHoCNu4z3YueFxtCg==",
+      "photo-2.jpg.enc": "ke+JHa4uUzEr3zCWrUkYUUAcodNASKVifRH6pyei1WyAeUd37A/H4XkxpUc3SCMY8r6NB9IyR5BFoqvEtJvKQOlfH5ATOovIkwxFPyKjdAjapV3s/S99WD9SIik6DvlIAPvq36aP/qI8/MIbGTu8eg==",
+      "submission.xml.enc": "40jgSHsFaOXEwgwWn+8+RXptgWGx8dqJfLV6X+nrG08q7KsK6HEH6XYTPncXK4sPhxoxllZVv59561DYztlq2+HSrTrE9CHRsRHJgFHPvM1I1A3Sb6s+whm+ovmFiwfn"
+    },
+    "files": {
+      "photo-1.jpg": "AAcOFRwjKjE4P0ZNVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutQ==",
+      "photo-2.jpg": "AAsWISw3Qk1YY255hI+apbC7xtHc5/L9CBMeKTQ/SlVga3aBjJeirbjDztnk7/oFEBsmMTxHUl1oc36JlJ+qtcDL1uHs9wINGCMuOURPWmVwe4aRnKeyvcjT3un0/woVICs2QQ=="
+    },
+    "xml": "<aFormUid id=\"aFormUid\"><name>Zoé, été, Ωμέγα, 日本語 and 👍</name></aFormUid>"
+  },
+  {
+    "name": "overflow and signature without UTF-8",
+    "envelope": "<data xmlns=\"http://opendatakit.org/submissions\" encrypted=\"yes\" id=\"aFormUid\" version=\"vVersionUid\"><base64EncryptedKey>NsT8JBSxx/mKenuA5VYCkQ/3ft1ICclgktfukIkD1TXGiwSeNkv0QRVgl0qiGubwoLNyxlXMKGeQdZsAzq5m50pr6LiiMTgFVYJ1HaK9yLfxcI16NnHBHOWAejJSUusFlUybE14VWVvb3Rxc5sK2sEQiaJD8kZeLpigzNlXdBLOnZx5tzjPlZUJY+DiweLAHPlHiy7YFwIjKnIHtsPK1N/2PMDuemT9DgRIVm0XE2ANt1iN/J13Uk9/IQ2E1OcFeMmfyBdvuOIg1ket3/S6f0tkEnwKzLZIwQ/pkDAnmllvMqLsLaLbO1JHHzOmWxj9HJQcccoL4sFRdPmEdDsYHng==</base64EncryptedKey><meta xmlns=\"http://openrosa.org/xforms\"><instanceID>uuid:5f0c9d1e-3b1c-4a52-9c11-0f6a4b7d2e10</instanceID></meta><media><file type=\"file\">photo-1.jpg.enc</file></media><media><file type=\"file\">photo-2.jpg.enc</file></media><encryptedXmlFile type=\"file\">submission.xml.enc</encryptedXmlFile><base64EncryptedElementSignature>BgDN2bj3sUHegUjejUzHrpCpERmKMG894ZQVvSPlKVwqdXawZAwTu+tr0SfqDIF5cP3up865tWWZNb44zQhQxm4xAiQ7/bGL1yb5ZyS/UaeJFw/Ift0SGsVHcfE2HLzM+mqL5T1Fr67IX65blrs5GxN7ihE/dHaptGsBDGL0q21rZTzXljYQESwPBCs4G950HNbu4MZeKhFBkHB/jqrmAC8M4njo7Xs39cLkFf77KzyA8t6+59cU9RvYNi83bBNgzxLWpDyYhjCBBI0AuAaDUxh7Q2rhFXviA26ulNQqJsl+ZpmCrD1acOlCjab6CYql4w9rkt437s/VCwEjBUlYIg==</base64EncryptedElementSignature></data>",
+    "encryptedFiles": {
+      "photo-1.jpg.enc": "qsAh/SUgTxiC78ihW6hQlRNv1mPO0qlleoGwp/g1OpbOO1Us87h27NU3kB0am0CvIapJRloeF2Y6IC3I6lYbv5YHCTA+mSZ7f0+YKlEku11r10dkDTV2WIFMD49eBH0U5EOgnNb3HU+xSZI+1r5/1g==",
+      "photo-2.jpg.enc": "pdjBoc2lDLjsvZCX+6E7Q5+jf6SZ9bfRMTh5UG4K2+RZkHjE0kMrtjk3m6XrmZm1eILvS16rzd22NOrT02RaLtfCJrkO9uhX/7yHGQezTqqRfFWnJ0anzCXOwZaA3C5kkom0syTi5WyJY5TbSgZRbQ==",
+      "submission.xml.enc": "ZIiWO6LLh0mqq13F0svm2dYLaIxGx4mADdtMFPI1NEeVQs82BrBekIHik0k1kIxMQU81EAQ7qGABVZPdmbK/bVZOzKsYqgCCuOKoaEocFkDvHHh/vEqJKR3zci5Ks8Dl"
+    },
+    "files": {
+      "photo-1.jpg": "AAcOFRwjKjE4P0ZNVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutQ==",
+      "photo-2.jpg": "AAsWISw3Qk1YY255hI+apbC7xtHc5/L9CBMeKTQ/SlVga3aBjJeirbjDztnk7/oFEBsmMTxHUl1oc36JlJ+qtcDL1uHs9wINGCMuOURPWmVwe4aRnKeyvcjT3un0/woVICs2QQ=="
+    },
+    "xml": "<aFormUid id=\"aFormUid\"><name>Zoé, été, Ωμέγα, 日本語 and 👍</name></aFormUid>"
+  }
+]
